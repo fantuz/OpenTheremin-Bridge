@@ -21,6 +21,17 @@ cargo test --all-targets --all-features
 cargo build --release
 ```
 
+On Windows x64, also verify the release import table:
+
+```powershell
+./scripts/verify-windows-static-crt.ps1 -Binary target/release/opentheremin-bridge.exe
+./scripts/smoke-windows-release.ps1 -Binary target/release/opentheremin-bridge.exe -ChecksumFile target/release/opentheremin-bridge.exe.sha256
+```
+
+Changes to `.cargo/config.toml`, native dependencies, target triples or release
+packaging must explain whether the portable executable still avoids the Visual
+C++ Redistributable and must include the dependency-check output.
+
 ## Parser rules
 
 Do not assume every MIDI message is three bytes. Tests must cover running

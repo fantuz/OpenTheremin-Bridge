@@ -18,6 +18,13 @@ now been validated on a real V4 through CH340 and loopMIDI. The complete
 release checklist is still required before this alpha is described as
 production-supported.
 
+Windows x64 builds from this repository statically link the MSVC C runtime.
+The portable executable must not require `VCRUNTIME140.dll`, `MSVCP140.dll` or
+the Microsoft Visual C++ Redistributable. CI inspects the release PE import
+table to enforce that contract. This does not remove normal Windows system-DLL
+dependencies or the separate loopMIDI requirement; see
+[`docs/windows-packaging.md`](docs/windows-packaging.md).
+
 ## Current compatibility
 
 The bridge is being developed with the controller firmware in
@@ -123,6 +130,10 @@ opt-in and intentionally verbose, so leave it off for normal low-latency use.
 - **MIDI is visible but rekordbox is silent:** first prove the same port in
   MIDI-OX, then configure rekordbox MIDI Learn. DAW configuration is downstream
   of this bridge.
+- **A packaged build reports `VCRUNTIME140.dll` or `MSVCP140.dll` missing:** the
+  official portable Windows x64 artifact was packaged incorrectly. Record its
+  SHA-256 and open an issue. A locally built dynamically linked executable can
+  instead use the latest Microsoft Visual C++ v14 Redistributable for x64.
 
 ## Build and verify
 
@@ -133,10 +144,17 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-targets --all-features
 cargo build --locked --release --all-features
+./scripts/verify-windows-static-crt.ps1 -Binary target/release/opentheremin-bridge.exe
+./scripts/smoke-windows-release.ps1 -Binary target/release/opentheremin-bridge.exe -ChecksumFile target/release/opentheremin-bridge.exe.sha256
 ```
 
 The executable is written to `target/release/`. CI repeats formatting, linting
-and tests and builds on Windows, macOS and Ubuntu. See
+and tests and builds on Windows, macOS and Ubuntu. The final two commands are
+Windows-only: they reject imports from the Visual C++ Redistributable, exercise
+the CLI from a fresh path containing spaces under a minimal `PATH`, and emit a
+SHA-256 file. CI uploads the executable and checksum as a short-lived candidate
+artifact for review; it is not automatically a public release.
+See
 [`docs/testing.md`](docs/testing.md) for the verification boundary and hardware
 smoke test.
 
@@ -148,6 +166,8 @@ smoke test.
   firmware profiles and release provenance
 - [`docs/windows-midi-services.md`](docs/windows-midi-services.md) — native
   Windows 11 endpoint roadmap
+- [`docs/windows-packaging.md`](docs/windows-packaging.md) — static CRT,
+  dependency inspection and clean-machine release gate
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution and review requirements
 
 ## Licence
