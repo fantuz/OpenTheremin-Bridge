@@ -32,11 +32,30 @@ pub enum MessageProfile {
     GenericMidi,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum DtrMode {
+    Preserve,
+    #[default]
+    Assert,
+    Deassert,
+}
+
+impl DtrMode {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Preserve => "preserved",
+            Self::Assert => "asserted",
+            Self::Deassert => "deasserted",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct BridgeConfig {
     pub serial_selector: String,
     pub midi_output_selector: String,
     pub baud: u32,
+    pub dtr: DtrMode,
     pub monitor: MonitorMode,
     pub profile: MessageProfile,
     pub read_timeout: Duration,
@@ -173,23 +192,13 @@ fn run_session(
         .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
     let (mut midi, midi_name) = connect_midi_output(&config.midi_output_selector)?;
 
-    let mut serial = serialport::new(&serial_name, config.baud)
-        .data_bits(DataBits::Eight)
-        .parity(Parity::None)
-        .stop_bits(StopBits::One)
-        .flow_control(FlowControl::None)
-        .timeout(config.read_timeout)
-        .open()
-        .with_context(|| format!("could not open {serial_name} at {} baud", config.baud))?;
+    let mut serial = open_serial(config, &serial_name)?;
     *connected = true;
 
-    if let Err(error) = serial.write_data_terminal_ready(false) {
-        eprintln!("warning: could not deassert DTR on {serial_name}: {error}");
-    }
-
     eprintln!(
-        "connected: {serial_name} at {} baud -> MIDI output {midi_name:?}",
-        config.baud
+        "connected: {serial_name} at {} baud (DTR {}) -> MIDI output {midi_name:?}",
+        config.baud,
+        config.dtr.label()
     );
     if !config.startup_grace.is_zero() {
         eprintln!(
@@ -275,6 +284,26 @@ fn run_session(
     parser.reset_stream();
     stats.absorb_parser(parser.stats());
     session_result
+}
+
+fn open_serial(
+    config: &BridgeConfig,
+    serial_name: &str,
+) -> Result<Box<dyn serialport::SerialPort>> {
+    let builder = serialport::new(serial_name, config.baud)
+        .data_bits(DataBits::Eight)
+        .parity(Parity::None)
+        .stop_bits(StopBits::One)
+        .flow_control(FlowControl::None)
+        .timeout(config.read_timeout);
+    let builder = match config.dtr {
+        DtrMode::Preserve => builder.preserve_dtr_on_open(),
+        DtrMode::Assert => builder.dtr_on_open(true),
+        DtrMode::Deassert => builder.dtr_on_open(false),
+    };
+    builder
+        .open()
+        .with_context(|| format!("could not open {serial_name} at {} baud", config.baud))
 }
 
 fn connect_midi_output(selector: &str) -> Result<(MidiOutputConnection, String)> {
@@ -461,7 +490,8 @@ mod tests {
     use anyhow::anyhow;
 
     use super::{
-        BridgeStats, MessageProfile, describe_message, forward_serial_chunk, message_allowed,
+        BridgeStats, DtrMode, MessageProfile, describe_message, forward_serial_chunk,
+        message_allowed,
     };
     use crate::parser::MidiParser;
 
@@ -502,6 +532,12 @@ mod tests {
     fn decoded_pitch_bend_is_fourteen_bit_lsb_first() {
         let decoded = describe_message(&parse_one(&[0xE0, 0x00, 0x40]));
         assert!(decoded.contains("value=8192"));
+    }
+
+    #[test]
+    fn arduino_compatible_dtr_is_the_default() {
+        assert_eq!(DtrMode::default(), DtrMode::Assert);
+        assert_eq!(DtrMode::Assert.label(), "asserted");
     }
 
     #[test]

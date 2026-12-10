@@ -68,9 +68,11 @@ the next disconnect restarts at the short backoff. Reconnection never replays
 an incomplete message.
 
 Opening an Arduino-style port can toggle DTR and reset the device. The runtime
-therefore exposes a startup grace period. It actively drains and counts bytes
-during that interval so boot noise or stale controller state is not delivered
-as a burst after the delay.
+therefore makes DTR policy explicit. It defaults to asserted, matching common
+Arduino/Processing behavior, while preserve and deassert modes support unusual
+USB-serial wiring and diagnosis. A startup grace period actively drains and
+counts bytes so boot noise or stale controller state is not delivered as a
+burst after the delay.
 
 ## Backpressure
 

@@ -104,6 +104,11 @@ opt-in and intentionally verbose, so leave it off for normal low-latency use.
 - **Bridge reconnects after starting:** opening an Arduino-style serial port can
   reset the board through DTR. During the startup grace period the bridge drains
   and counts boot/stale bytes instead of replaying them as a burst.
+- **The front LEDs go dark when the bridge opens COM:** stop the bridge and
+  power-cycle the controller. The default `--dtr assert` matches the usual
+  Arduino/Processing serial behavior. If a particular USB-serial board behaves
+  differently, compare `--dtr preserve` and `--dtr deassert`; the connection
+  banner prints the chosen policy. Do not repeatedly toggle DTR during a test.
 - **MIDI is visible but rekordbox is silent:** first prove the same port in
   MIDI-OX, then configure rekordbox MIDI Learn. DAW configuration is downstream
   of this bridge.

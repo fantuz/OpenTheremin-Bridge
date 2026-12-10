@@ -10,7 +10,9 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use opentheremin_bridge::ports::{
     format_midi_outputs, format_serial_ports, midi_output_names, serial_ports,
 };
-use opentheremin_bridge::runtime::{BridgeConfig, MessageProfile, MonitorMode, run_bridge};
+use opentheremin_bridge::runtime::{
+    BridgeConfig, DtrMode, MessageProfile, MonitorMode, run_bridge,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -40,6 +42,10 @@ struct RunArgs {
     /// Serial bit rate. The shared `OpenTheremin` firmware uses 31,250.
     #[arg(long, default_value_t = 31_250)]
     baud: u32,
+
+    /// DTR policy. "assert" matches Arduino/Processing and can pulse reset once.
+    #[arg(long, value_enum, default_value_t = DtrArg::Assert)]
+    dtr: DtrArg,
 
     /// Existing native MIDI destination, normally a loopMIDI port on Windows.
     #[arg(long, default_value = "Theremin OUT")]
@@ -89,6 +95,14 @@ enum ProfileArg {
     Generic,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
+enum DtrArg {
+    Preserve,
+    #[default]
+    Assert,
+    Deassert,
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -127,6 +141,11 @@ fn run_command(args: RunArgs) -> Result<()> {
         serial_selector: args.serial,
         midi_output_selector: args.midi_out,
         baud: args.baud,
+        dtr: match args.dtr {
+            DtrArg::Preserve => DtrMode::Preserve,
+            DtrArg::Assert => DtrMode::Assert,
+            DtrArg::Deassert => DtrMode::Deassert,
+        },
         monitor: match args.monitor {
             MonitorArg::Off => MonitorMode::Off,
             MonitorArg::Decoded => MonitorMode::Decoded,
