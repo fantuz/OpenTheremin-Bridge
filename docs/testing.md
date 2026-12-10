@@ -56,6 +56,12 @@ signed releases.
 
 ## Windows hardware smoke test
 
+The core Windows transport has been observed on a real controller at 31,250
+baud: CH340 serial opened with asserted DTR, decoded channel-2 CC messages were
+forwarded to loopMIDI, and parser/output-error counters remained zero. The
+items below remain the release checklist; that focused observation does not
+implicitly mark unrecorded rows complete.
+
 Prerequisites:
 
 - verified OpenTheremin controller firmware at 31,250 baud;
@@ -80,7 +86,9 @@ Procedure:
 8. Stop the bridge. Confirm the process releases the COM and MIDI handles.
 
 Record the bridge version, firmware commit, Windows version, CH340 driver,
-loopMIDI version, selected endpoint names and MIDI-OX capture.
+loopMIDI version, selected endpoint names and MIDI-OX capture. Also record the
+firmware build definitions and SHA-256 of the exact HEX flashed; see the
+[firmware compatibility contract](firmware-compatibility.md).
 
 ## Latency measurement
 

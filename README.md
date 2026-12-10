@@ -13,13 +13,17 @@ than fixed groups of three bytes.
 The first implementation target is Windows with an existing
 [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) port. Native
 virtual endpoints on macOS and Linux, and an optional Windows MIDI Services
-backend, are part of the portability plan. The first hardware smoke test is
-still required before this alpha is described as production-supported.
+backend, are part of the portability plan. The initial Windows transport has
+now been validated on a real V4 through CH340 and loopMIDI. The complete
+release checklist is still required before this alpha is described as
+production-supported.
 
 ## Current compatibility
 
 The bridge is being developed with the controller firmware in
 [`fantuznet/OpenTheremin_V4_with_MIDI`](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI).
+The exact profile contract, legacy-converter limits and release-pairing rules
+are recorded in [`docs/firmware-compatibility.md`](docs/firmware-compatibility.md).
 Its shared-transport build uses:
 
 ```text
@@ -30,7 +34,7 @@ The same ATmega328P transmit stream reaches the board's USB-serial adapter and
 an optional physical MIDI OUT. A USB-only firmware can use another baud rate,
 but the bridge and firmware must always agree exactly.
 
-Expected controller defaults include channel-2 messages such as:
+Fresh controller settings default to channel-2 messages such as:
 
 ```text
 B1 07 vv    volume-loop CC7
@@ -38,6 +42,10 @@ B1 12 vv    pitch-rod CC18
 B1 7B 00    All Notes Off
 B1 78 00    All Sound Off
 ```
+
+A valid settings record in the Theremin EEPROM can change the channel and
+controller assignments. The bridge is intentionally one-way and cannot query
+that configuration, so these bytes are defaults rather than parser invariants.
 
 ## Windows quick start
 
@@ -55,6 +63,9 @@ B1 78 00    All Sound Off
    ```powershell
    opentheremin-bridge run --serial COM11 --baud 31250 --midi-out "Theremin OUT" --monitor decoded
    ```
+
+   `decoded` monitoring is for diagnosis. Once the route is proven, use
+   `--monitor off` (the default) for normal performance.
 
 5. Select `Theremin OUT` as the input in MIDI-OX or rekordbox. Move a hand near
    an antenna and confirm that only the data values change while the expected
@@ -133,6 +144,8 @@ smoke test.
 
 - [`docs/architecture.md`](docs/architecture.md) — parser, reconnect and latency
   design
+- [`docs/firmware-compatibility.md`](docs/firmware-compatibility.md) — paired
+  firmware profiles and release provenance
 - [`docs/windows-midi-services.md`](docs/windows-midi-services.md) — native
   Windows 11 endpoint roadmap
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution and review requirements
