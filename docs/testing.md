@@ -62,17 +62,22 @@ enables Rust's `crt-static` target feature. The Windows CI job then runs:
 ```
 
 The script locates the Visual C++ toolchain's `dumpbin.exe`, parses the PE
-dependency table and fails if the binary imports `VCRUNTIME*`, `MSVCP*`,
-`CONCRT*`, `MFC*` or `ATL*`. It also fails closed if no dependencies can be
-parsed. This guards the portable-package contract against a toolchain or
-native-dependency change; it does not replace a clean-machine launch test.
+dependency table and fails on versioned Visual C++ Redistributable families:
+`VCRUNTIME`, `MSVCP`, `MSVCR`, `CONCRT`, `VCOMP`, `VCCORLIB`, `VCAMP`, MFC/MFCM
+and ATL. Requiring a version digit avoids false positives for Windows system
+DLLs such as `MFCORE.DLL` and `MSVCP_WIN.DLL`. The script also fails closed if
+no dependencies can be parsed and self-checks representative allowed and
+forbidden names on every run. This guards the portable-package contract against
+a toolchain or native-dependency change; it does not replace a clean-machine
+launch test.
 
 The Windows job also runs `scripts/smoke-windows-release.ps1`. That script
 copies the executable to a new temporary path containing spaces, reduces
 `PATH` to Windows system directories, runs `--version`, `--help` and `list`,
-and writes a SHA-256 sidecar. CI uploads the EXE, checksum and packaging notes
-as a 14-day review artifact. GitHub-hosted CI cannot access the real Theremin
-or prove the state of a separately managed clean Windows installation.
+and writes a SHA-256 sidecar. CI uploads the EXE, checksum, Cargo manifest and
+lockfile, verification scripts, and packaging notes as a 14-day review
+artifact. GitHub-hosted CI cannot access the real Theremin or prove the state
+of a separately managed clean Windows installation.
 
 ## Windows package portability
 

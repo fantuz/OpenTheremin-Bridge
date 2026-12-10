@@ -10,6 +10,39 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $resolvedBinary = (Resolve-Path -LiteralPath $Binary).Path
+$redistributablePattern = '^(?:(?:VCRUNTIME|MSVCP|MSVCR|CONCRT|VCOMP|VCCORLIB|VCAMP)\d[A-Z0-9_]*|MFCM?\d[A-Z0-9_]*|ATL\d[A-Z0-9_]*)\.DLL$'
+
+function Test-VisualCppRedistributableDependency {
+    param([Parameter(Mandatory = $true)][string] $Name)
+
+    return $Name -match $redistributablePattern
+}
+
+# Keep the policy precise: versioned redistributable names must fail, while
+# similarly prefixed Windows system DLLs must remain allowed.
+$policyExamples = [ordered]@{
+    'VCRUNTIME140.DLL'         = $true
+    'VCRUNTIME140_1.DLL'       = $true
+    'MSVCP140_ATOMIC_WAIT.DLL' = $true
+    'MSVCR120.DLL'             = $true
+    'CONCRT140.DLL'            = $true
+    'VCOMP140.DLL'             = $true
+    'VCCORLIB140.DLL'          = $true
+    'VCAMP140.DLL'             = $true
+    'MFC140U.DLL'              = $true
+    'MFCM140U.DLL'             = $true
+    'ATL140.DLL'               = $true
+    'MFCORE.DLL'               = $false
+    'MSVCP_WIN.DLL'            = $false
+    'KERNEL32.DLL'             = $false
+}
+
+foreach ($example in $policyExamples.GetEnumerator()) {
+    $actual = Test-VisualCppRedistributableDependency -Name $example.Key
+    if ($actual -ne $example.Value) {
+        throw "Internal dependency-policy check failed for $($example.Key)."
+    }
+}
 
 if (-not $Dumpbin) {
     $dumpbinCommand = Get-Command dumpbin.exe -ErrorAction SilentlyContinue
@@ -58,7 +91,7 @@ if ($dependencies.Count -eq 0) {
 
 $forbidden = @(
     $dependencies | Where-Object {
-        $_ -match '^(?:VCRUNTIME|MSVCP|CONCRT|MFC|ATL)[A-Z0-9_]*\.DLL$'
+        Test-VisualCppRedistributableDependency -Name $_
     }
 )
 
@@ -69,4 +102,4 @@ if ($forbidden.Count -gt 0) {
     throw "The Windows release imports Visual C++ Redistributable DLLs: $($forbidden -join ', '). Build x86_64-pc-windows-msvc with crt-static enabled."
 }
 
-Write-Host 'Static CRT verification passed: no VCRUNTIME, MSVCP, CONCRT, MFC or ATL imports.'
+Write-Host 'Static CRT verification passed: no versioned Visual C++ Redistributable-family imports.'

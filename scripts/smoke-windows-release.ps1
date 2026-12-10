@@ -13,18 +13,25 @@ $ErrorActionPreference = 'Stop'
 
 $resolvedBinary = (Resolve-Path -LiteralPath $Binary).Path
 $checksumPath = [System.IO.Path]::GetFullPath($ChecksumFile)
-$scratch = Join-Path ([System.IO.Path]::GetTempPath()) (
+$tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
+$tempPrefix = $tempRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar) +
+    [System.IO.Path]::DirectorySeparatorChar
+$scratch = Join-Path $tempRoot (
     'OpenTheremin Bridge static CRT smoke ' + [guid]::NewGuid().ToString('N')
 )
 $candidate = Join-Path $scratch 'opentheremin-bridge.exe'
 $savedPath = $env:PATH
-
-New-Item -ItemType Directory -Path $scratch -ErrorAction Stop | Out-Null
-Copy-Item -LiteralPath $resolvedBinary -Destination $candidate -ErrorAction Stop
+$scratchCreated = $false
+$locationPushed = $false
 
 try {
+    New-Item -ItemType Directory -Path $scratch -ErrorAction Stop | Out-Null
+    $scratchCreated = $true
+    Copy-Item -LiteralPath $resolvedBinary -Destination $candidate -ErrorAction Stop
+
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     Push-Location -LiteralPath $scratch
+    $locationPushed = $true
     try {
         $versionOutput = @(& $candidate --version 2>&1)
         if ($LASTEXITCODE -ne 0) {
@@ -45,12 +52,29 @@ try {
         Write-Host ($listOutput -join "`n")
     }
     finally {
-        Pop-Location
+        if ($locationPushed) {
+            Pop-Location
+            $locationPushed = $false
+        }
     }
 }
 finally {
+    if ($locationPushed) {
+        Pop-Location
+    }
     $env:PATH = $savedPath
-    Remove-Item -LiteralPath $scratch -Recurse -Force
+
+    if ($scratchCreated -and (Test-Path -LiteralPath $scratch)) {
+        $resolvedScratch = (Resolve-Path -LiteralPath $scratch).Path
+        if (-not $resolvedScratch.StartsWith(
+            $tempPrefix,
+            [System.StringComparison]::OrdinalIgnoreCase
+        )) {
+            throw "Refusing to clean a smoke-test path outside the temporary directory: $resolvedScratch"
+        }
+
+        Remove-Item -LiteralPath $resolvedScratch -Recurse -Force
+    }
 }
 
 $hash = (Get-FileHash -LiteralPath $resolvedBinary -Algorithm SHA256).Hash

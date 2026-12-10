@@ -32,15 +32,19 @@ an old binary.
 
 [`scripts/verify-windows-static-crt.ps1`](../scripts/verify-windows-static-crt.ps1)
 uses the Visual C++ toolchain's `dumpbin.exe` to inspect the final PE dependency
-table. CI rejects `VCRUNTIME*`, `MSVCP*`, `CONCRT*`, `MFC*` and `ATL*` imports
-and refuses to pass when it cannot parse any dependencies. The script accepts
-an explicit `-Dumpbin` path for unusual Visual Studio layouts.
+table. CI rejects versioned `VCRUNTIME`, `MSVCP`, `MSVCR`, `CONCRT`, `VCOMP`,
+`VCCORLIB`, `VCAMP`, MFC/MFCM and ATL runtime imports and refuses to pass when
+it cannot parse any dependencies. Versioned matching avoids confusing Windows
+system DLLs such as `MFCORE.DLL` and `MSVCP_WIN.DLL` with redistributable
+families. The script self-checks representative policy examples and accepts an
+explicit `-Dumpbin` path for unusual Visual Studio layouts.
 
 CI then runs the candidate from a fresh temporary path containing spaces with
 only Windows system directories on `PATH`, records its SHA-256 and uploads the
-EXE, checksum and packaging notes as a short-lived artifact. This makes the
-repeatable build and inspection evidence available for review without turning
-every pull request into a public release.
+EXE, checksum, Cargo manifest and lockfile, verification scripts, and packaging
+notes as a short-lived artifact. This makes the repeatable build and inspection
+evidence available for review without turning every pull request into a public
+release.
 
 The check intentionally allows ordinary Windows system DLLs. It also cannot
 prove that a future plugin or separately shipped DLL is self-contained, so
@@ -57,6 +61,14 @@ A Windows release or pull request that changes the build must record:
 - checksum-verified extraction and CLI smoke results;
 - clean Windows 11 VM or Sandbox result without the Redistributable; and
 - COM/CH340 to MIDI hardware evidence for the exact executable hash.
+
+Before calling a VM or Sandbox result a "no Redistributable" test, record both
+the installed-app state and the relevant system files. On Windows x64, check
+the 64-bit uninstall registry for a Microsoft Visual C++ Redistributable and
+record whether `%SystemRoot%\System32\VCRUNTIME140.dll` or `MSVCP140.dll`
+exists. If any is present, the launch is still a useful smoke test but is not
+evidence for the clean-host gate. Provision a fresh controlled image instead
+of deleting shared runtime files from an existing Windows installation.
 
 The earlier dynamically linked RC remains valid evidence for its own SHA-256,
 but it cannot validate a static candidate because linkage changes the machine

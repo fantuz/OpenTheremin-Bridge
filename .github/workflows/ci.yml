@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "feat/**", "fix/**"]
+    branches: [main, "feat/**", "fix/**", "build/**"]
   pull_request:
 
 permissions:
@@ -84,8 +84,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
+            .cargo/config.toml
+            Cargo.lock
+            Cargo.toml
             target/release/opentheremin-bridge.exe
             target/release/opentheremin-bridge.exe.sha256
+            scripts/verify-windows-static-crt.ps1
+            scripts/smoke-windows-release.ps1
             README.md
             LICENSE
             docs/windows-packaging.md
