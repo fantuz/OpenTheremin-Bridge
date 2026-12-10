@@ -1,0 +1,8 @@
+/target/
+*.log
+*.mid
+*.syx
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
