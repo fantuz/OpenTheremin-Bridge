@@ -57,7 +57,7 @@ Select that same loopMIDI port as the input in your receiving application.
 
 The `aarch64-apple-darwin` binary declares a minimum deployment target of
 macOS 14.0. CI checks the target architecture and system dependencies and
-launches the archive on macOS 15. Launch and routing on macOS 14 need their
+launches the archive on macOS 26. Launch and routing on macOS 14 need their
 own checks.
 
 In Audio MIDI Setup, show MIDI Studio. Open IAC Driver, bring the device

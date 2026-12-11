@@ -27,10 +27,10 @@ jobs:
             executable: opentheremin-bridge.exe
             minimum_os: Windows 11 x64 target (CI runs Windows Server 2025)
             signing: Unsigned (no Authenticode signature)
-          - runner: macos-15
+          - runner: macos-26
             target: aarch64-apple-darwin
             executable: opentheremin-bridge
-            minimum_os: macOS 14.0 arm64 deployment target (CI runs macOS 15)
+            minimum_os: macOS 14.0 arm64 deployment target (CI runs macOS 26)
             signing: Ad-hoc signature, no Developer ID signature or notarization
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu

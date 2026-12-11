@@ -19,7 +19,7 @@ Cargo or Java. Each build uses the operating system's MIDI and serial services.
 | Archive | Target and host requirements |
 | --- | --- |
 | Windows x64 ZIP | Windows 11 is the clean-host test target. The executable links the MSVC runtime statically. Use an existing WinMM destination such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). |
-| macOS arm64 tar.gz | Apple Silicon. The deployment target is macOS 14.0 and the CI runner is macOS 15. Use an existing CoreMIDI destination such as an IAC bus. |
+| macOS arm64 tar.gz | Apple Silicon. The deployment target is macOS 14.0 and the packaging runner is macOS 26. Use an existing CoreMIDI destination such as an IAC bus. |
 | Linux x86-64 tar.gz | Ubuntu 22.04 is the build and runtime baseline. The executable uses glibc, ALSA and libudev. Use an existing ALSA Sequencer destination. |
 
 Check [GitHub Releases](https://github.com/fantuz/OpenTheremin-Bridge/releases)
