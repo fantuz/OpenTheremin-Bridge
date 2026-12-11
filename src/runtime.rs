@@ -1,0 +1,656 @@
+//! Blocking bridge runtime with bounded parser state and reconnect support.
+
+use std::fmt::Write as _;
+use std::io::{self, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use midir::{MidiOutput, MidiOutputConnection};
+use serialport::{DataBits, FlowControl, Parity, StopBits};
+
+use crate::parser::{MidiMessage, MidiParser, ParserStats};
+use crate::ports::{resolve_serial, select_name};
+
+const MIDI_CLIENT_NAME: &str = "OpenTheremin Bridge";
+const MIDI_CONNECTION_NAME: &str = "OpenTheremin serial input";
+const INITIAL_RECONNECT_DELAY: Duration = Duration::from_millis(250);
+const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MonitorMode {
+    #[default]
+    Off,
+    Decoded,
+    Hex,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MessageProfile {
+    #[default]
+    OpenTheremin,
+    GenericMidi,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum DtrMode {
+    Preserve,
+    #[default]
+    Assert,
+    Deassert,
+}
+
+impl DtrMode {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Preserve => "preserved",
+            Self::Assert => "asserted",
+            Self::Deassert => "deasserted",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BridgeConfig {
+    pub serial_selector: String,
+    pub midi_output_selector: String,
+    pub baud: u32,
+    pub dtr: DtrMode,
+    pub monitor: MonitorMode,
+    pub profile: MessageProfile,
+    pub read_timeout: Duration,
+    pub startup_grace: Duration,
+    pub stats_interval: Duration,
+    pub reconnect: bool,
+    pub max_sysex_len: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BridgeStats {
+    pub sessions: u64,
+    pub reconnects: u64,
+    pub serial_bytes: u64,
+    pub startup_discarded_bytes: u64,
+    pub parsed_messages: u64,
+    pub forwarded_messages: u64,
+    pub forwarded_midi_bytes: u64,
+    pub filtered_messages: u64,
+    pub output_errors: u64,
+    pub parser: ParserStats,
+}
+
+impl BridgeStats {
+    #[must_use]
+    pub fn summary(&self) -> String {
+        format!(
+            "sessions={}, reconnects={}, serial={} bytes ({} startup-discarded), \
+             parsed={} messages, forwarded={} messages/{} bytes, filtered={}, \
+             invalid={}, truncated={}, SysEx-overflow={}, output-errors={}",
+            self.sessions,
+            self.reconnects,
+            self.serial_bytes,
+            self.startup_discarded_bytes,
+            self.parsed_messages,
+            self.forwarded_messages,
+            self.forwarded_midi_bytes,
+            self.filtered_messages,
+            self.parser.invalid_bytes,
+            self.parser.truncated_messages,
+            self.parser.sysex_overflows,
+            self.output_errors
+        )
+    }
+
+    fn absorb_parser(&mut self, parser: ParserStats) {
+        self.parser.bytes_received = self
+            .parser
+            .bytes_received
+            .saturating_add(parser.bytes_received);
+        self.parser.messages_emitted = self
+            .parser
+            .messages_emitted
+            .saturating_add(parser.messages_emitted);
+        self.parser.invalid_bytes = self
+            .parser
+            .invalid_bytes
+            .saturating_add(parser.invalid_bytes);
+        self.parser.truncated_messages = self
+            .parser
+            .truncated_messages
+            .saturating_add(parser.truncated_messages);
+        self.parser.sysex_overflows = self
+            .parser
+            .sysex_overflows
+            .saturating_add(parser.sysex_overflows);
+        self.parser.running_status_messages = self
+            .parser
+            .running_status_messages
+            .saturating_add(parser.running_status_messages);
+    }
+
+    fn with_live_parser(mut self, parser: ParserStats) -> Self {
+        self.absorb_parser(parser);
+        self
+    }
+}
+
+/// Runs until `stop` becomes true or a non-reconnecting session fails.
+///
+/// # Errors
+///
+/// Returns the current connection error when reconnect is disabled.
+pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStats> {
+    validate_config(config)?;
+
+    let mut stats = BridgeStats::default();
+    let mut reconnect_delay = INITIAL_RECONNECT_DELAY;
+
+    while !stop.load(Ordering::Relaxed) {
+        stats.sessions = stats.sessions.saturating_add(1);
+        let mut connected = false;
+        match run_session(config, stop, &mut stats, &mut connected) {
+            Ok(()) => break,
+            Err(error) if config.reconnect && !stop.load(Ordering::Relaxed) => {
+                if connected {
+                    reconnect_delay = INITIAL_RECONNECT_DELAY;
+                }
+                stats.reconnects = stats.reconnects.saturating_add(1);
+                eprintln!(
+                    "bridge disconnected: {error:#}; retrying in {:.2}s",
+                    reconnect_delay.as_secs_f64()
+                );
+                sleep_interruptibly(reconnect_delay, stop);
+                reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(stats)
+}
+
+fn validate_config(config: &BridgeConfig) -> Result<()> {
+    if config.baud == 0 {
+        bail!("serial baud must be greater than zero");
+    }
+    if config.max_sysex_len < 2 {
+        bail!("maximum SysEx length must be at least two bytes");
+    }
+    if config.read_timeout.is_zero() {
+        bail!("serial read timeout must be greater than zero");
+    }
+    Ok(())
+}
+
+fn run_session(
+    config: &BridgeConfig,
+    stop: &AtomicBool,
+    stats: &mut BridgeStats,
+    connected: &mut bool,
+) -> Result<()> {
+    let serial_name = resolve_serial(&config.serial_selector)
+        .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
+    let (mut midi, midi_name) = connect_midi_output(&config.midi_output_selector)?;
+
+    let mut serial = open_serial(config, &serial_name)?;
+    *connected = true;
+
+    eprintln!(
+        "connected: {serial_name} at {} baud (DTR {}) -> MIDI output {midi_name:?}",
+        config.baud,
+        config.dtr.label()
+    );
+    if !config.startup_grace.is_zero() {
+        eprintln!(
+            "waiting {:.2}s for the controller startup/reset grace period",
+            config.startup_grace.as_secs_f64()
+        );
+        let discarded = drain_startup_bytes(serial.as_mut(), config.startup_grace, stop)
+            .with_context(|| format!("serial read failed during startup grace on {serial_name}"))?;
+        stats.serial_bytes = stats.serial_bytes.saturating_add(discarded);
+        stats.startup_discarded_bytes = stats.startup_discarded_bytes.saturating_add(discarded);
+        if discarded != 0 {
+            eprintln!("discarded {discarded} startup byte(s) from {serial_name}");
+        }
+    }
+
+    let mut parser = MidiParser::new(config.max_sysex_len);
+    let session_started = Instant::now();
+    let mut last_report = session_started;
+    let mut buffer = [0_u8; 256];
+
+    let session_result = 'read_loop: loop {
+        if stop.load(Ordering::Relaxed) {
+            break Ok(());
+        }
+
+        match serial.read(&mut buffer) {
+            Ok(0) => {}
+            Ok(count) => {
+                stats.serial_bytes = stats
+                    .serial_bytes
+                    .saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+                if config.monitor == MonitorMode::Hex {
+                    println!(
+                        "{:>10.3} ms  serial  {}",
+                        session_started.elapsed().as_secs_f64() * 1_000.0,
+                        hex_bytes(&buffer[..count])
+                    );
+                }
+
+                if let Err(error) = forward_serial_chunk(
+                    &buffer[..count],
+                    &mut parser,
+                    config.profile,
+                    stats,
+                    |message, allowed| {
+                        if !allowed && config.monitor != MonitorMode::Off {
+                            println!(
+                                "{:>10.3} ms  filtered {}",
+                                session_started.elapsed().as_secs_f64() * 1_000.0,
+                                describe_message(message)
+                            );
+                        } else if allowed && config.monitor == MonitorMode::Decoded {
+                            println!(
+                                "{:>10.3} ms  MIDI     {}",
+                                session_started.elapsed().as_secs_f64() * 1_000.0,
+                                describe_message(message)
+                            );
+                        }
+                    },
+                    |message| {
+                        midi.send(message.as_bytes())
+                            .map_err(|error| anyhow!("MIDI output {midi_name:?} failed: {error}"))
+                    },
+                ) {
+                    break 'read_loop Err(error);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => {}
+            Err(error) => {
+                break Err(error).with_context(|| format!("serial read failed on {serial_name}"));
+            }
+        }
+
+        if !config.stats_interval.is_zero() && last_report.elapsed() >= config.stats_interval {
+            eprintln!(
+                "stats: {}",
+                stats.with_live_parser(parser.stats()).summary()
+            );
+            last_report = Instant::now();
+        }
+    };
+
+    parser.reset_stream();
+    stats.absorb_parser(parser.stats());
+    session_result
+}
+
+fn open_serial(
+    config: &BridgeConfig,
+    serial_name: &str,
+) -> Result<Box<dyn serialport::SerialPort>> {
+    let builder = serialport::new(serial_name, config.baud)
+        .data_bits(DataBits::Eight)
+        .parity(Parity::None)
+        .stop_bits(StopBits::One)
+        .flow_control(FlowControl::None)
+        .timeout(config.read_timeout);
+    let builder = match config.dtr {
+        DtrMode::Preserve => builder.preserve_dtr_on_open(),
+        DtrMode::Assert => builder.dtr_on_open(true),
+        DtrMode::Deassert => builder.dtr_on_open(false),
+    };
+    builder
+        .open()
+        .with_context(|| format!("could not open {serial_name} at {} baud", config.baud))
+}
+
+fn connect_midi_output(selector: &str) -> Result<(MidiOutputConnection, String)> {
+    let output = MidiOutput::new(MIDI_CLIENT_NAME)
+        .context("could not initialize the operating system MIDI output API")?;
+    let ports = output.ports();
+    let names = ports
+        .iter()
+        .enumerate()
+        .map(|(index, port)| {
+            output
+                .port_name(port)
+                .with_context(|| format!("could not read MIDI output name at index {index}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let index = select_name(&names, selector, "MIDI output")?;
+    let selected_name = names[index].clone();
+    let selected_port = ports[index].clone();
+    let connection = output
+        .connect(&selected_port, MIDI_CONNECTION_NAME)
+        .map_err(|error| anyhow!("could not connect to MIDI output {selected_name:?}: {error}"))?;
+    Ok((connection, selected_name))
+}
+
+fn message_allowed(message: &MidiMessage, profile: MessageProfile) -> bool {
+    if profile == MessageProfile::GenericMidi {
+        return true;
+    }
+    matches!(
+        message.as_bytes().first().map(|status| status & 0xF0),
+        Some(0x80 | 0x90 | 0xB0 | 0xD0 | 0xE0)
+    )
+}
+
+fn forward_serial_chunk<Monitor, Send>(
+    bytes: &[u8],
+    parser: &mut MidiParser,
+    profile: MessageProfile,
+    stats: &mut BridgeStats,
+    mut monitor: Monitor,
+    mut send: Send,
+) -> Result<()>
+where
+    Monitor: FnMut(&MidiMessage, bool),
+    Send: FnMut(&MidiMessage) -> Result<()>,
+{
+    for byte in bytes {
+        let Some(message) = parser.push(*byte) else {
+            continue;
+        };
+        stats.parsed_messages = stats.parsed_messages.saturating_add(1);
+
+        let allowed = message_allowed(&message, profile);
+        monitor(&message, allowed);
+        if !allowed {
+            stats.filtered_messages = stats.filtered_messages.saturating_add(1);
+            continue;
+        }
+
+        if let Err(error) = send(&message) {
+            stats.output_errors = stats.output_errors.saturating_add(1);
+            return Err(error);
+        }
+        stats.forwarded_messages = stats.forwarded_messages.saturating_add(1);
+        stats.forwarded_midi_bytes = stats
+            .forwarded_midi_bytes
+            .saturating_add(u64::try_from(message.len()).unwrap_or(u64::MAX));
+    }
+    Ok(())
+}
+
+#[must_use]
+pub fn describe_message(message: &MidiMessage) -> String {
+    let bytes = message.as_bytes();
+    let hex = hex_bytes(bytes);
+    let status = bytes[0];
+
+    let description = match status {
+        0x80..=0x8F => format!(
+            "Note Off ch{} note={} velocity={}",
+            channel(status),
+            bytes[1],
+            bytes[2]
+        ),
+        0x90..=0x9F if bytes[2] == 0 => {
+            format!(
+                "Note Off ch{} note={} velocity=0",
+                channel(status),
+                bytes[1]
+            )
+        }
+        0x90..=0x9F => format!(
+            "Note On ch{} note={} velocity={}",
+            channel(status),
+            bytes[1],
+            bytes[2]
+        ),
+        0xA0..=0xAF => format!(
+            "Poly Pressure ch{} note={} value={}",
+            channel(status),
+            bytes[1],
+            bytes[2]
+        ),
+        0xB0..=0xBF => format!(
+            "Control Change ch{} cc={} value={}",
+            channel(status),
+            bytes[1],
+            bytes[2]
+        ),
+        0xC0..=0xCF => format!("Program Change ch{} program={}", channel(status), bytes[1]),
+        0xD0..=0xDF => format!("Channel Pressure ch{} value={}", channel(status), bytes[1]),
+        0xE0..=0xEF => {
+            let bend = u16::from(bytes[1]) | (u16::from(bytes[2]) << 7);
+            format!("Pitch Bend ch{} value={bend}", channel(status))
+        }
+        0xF0 => format!("System Exclusive {} bytes", bytes.len()),
+        0xF1 => format!("MIDI Time Code Quarter Frame value={}", bytes[1]),
+        0xF2 => {
+            let position = u16::from(bytes[1]) | (u16::from(bytes[2]) << 7);
+            format!("Song Position value={position}")
+        }
+        0xF3 => format!("Song Select value={}", bytes[1]),
+        0xF6 => "Tune Request".to_owned(),
+        0xF8 => "Timing Clock".to_owned(),
+        0xFA => "Start".to_owned(),
+        0xFB => "Continue".to_owned(),
+        0xFC => "Stop".to_owned(),
+        0xFE => "Active Sensing".to_owned(),
+        0xFF => "System Reset".to_owned(),
+        _ => "Unknown".to_owned(),
+    };
+    format!("{hex:<20} {description}")
+}
+
+fn channel(status: u8) -> u8 {
+    (status & 0x0F) + 1
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut rendered = String::with_capacity(bytes.len().saturating_mul(3));
+    for (index, byte) in bytes.iter().enumerate() {
+        if index != 0 {
+            rendered.push(' ');
+        }
+        let _ = write!(rendered, "{byte:02X}");
+    }
+    rendered
+}
+
+fn sleep_interruptibly(duration: Duration, stop: &AtomicBool) {
+    let deadline = Instant::now() + duration;
+    while !stop.load(Ordering::Relaxed) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(50)));
+    }
+}
+
+fn drain_startup_bytes(
+    serial: &mut dyn serialport::SerialPort,
+    duration: Duration,
+    stop: &AtomicBool,
+) -> io::Result<u64> {
+    let deadline = Instant::now() + duration;
+    let mut discarded = 0_u64;
+    let mut buffer = [0_u8; 256];
+
+    while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
+        match serial.read(&mut buffer) {
+            Ok(count) => {
+                discarded = discarded.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+            }
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(discarded)
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::anyhow;
+
+    use super::{
+        BridgeStats, DtrMode, MessageProfile, describe_message, forward_serial_chunk,
+        message_allowed,
+    };
+    use crate::parser::MidiParser;
+
+    fn parse_one(bytes: &[u8]) -> crate::parser::MidiMessage {
+        let mut parser = MidiParser::default();
+        let messages = parser.feed_slice(bytes);
+        assert_eq!(messages.len(), 1);
+        messages.into_iter().next().expect("one parsed message")
+    }
+
+    #[test]
+    fn strict_profile_accepts_controller_families_and_rejects_system_messages() {
+        assert!(message_allowed(
+            &parse_one(&[0xB1, 0x12, 0x40]),
+            MessageProfile::OpenTheremin
+        ));
+        assert!(message_allowed(
+            &parse_one(&[0xD1, 0x20]),
+            MessageProfile::OpenTheremin
+        ));
+        assert!(!message_allowed(
+            &parse_one(&[0xF6]),
+            MessageProfile::OpenTheremin
+        ));
+        assert!(message_allowed(
+            &parse_one(&[0xF6]),
+            MessageProfile::GenericMidi
+        ));
+    }
+
+    #[test]
+    fn decoded_output_uses_human_channel_numbers() {
+        let decoded = describe_message(&parse_one(&[0xB1, 0x12, 0x40]));
+        assert!(decoded.contains("Control Change ch2 cc=18 value=64"));
+    }
+
+    #[test]
+    fn decoded_pitch_bend_is_fourteen_bit_lsb_first() {
+        let decoded = describe_message(&parse_one(&[0xE0, 0x00, 0x40]));
+        assert!(decoded.contains("value=8192"));
+    }
+
+    #[test]
+    fn arduino_compatible_dtr_is_the_default() {
+        assert_eq!(DtrMode::default(), DtrMode::Assert);
+        assert_eq!(DtrMode::Assert.label(), "asserted");
+    }
+
+    #[test]
+    fn core_pipeline_forwards_exact_messages_across_read_boundaries() {
+        let mut parser = MidiParser::default();
+        let mut stats = BridgeStats::default();
+        let mut sent = Vec::new();
+        let mut filtered = Vec::new();
+
+        forward_serial_chunk(
+            &[0xB1, 0x07],
+            &mut parser,
+            MessageProfile::OpenTheremin,
+            &mut stats,
+            |message, allowed| {
+                if !allowed {
+                    filtered.push(message.as_bytes().to_vec());
+                }
+            },
+            |message| {
+                sent.push(message.as_bytes().to_vec());
+                Ok(())
+            },
+        )
+        .unwrap();
+        forward_serial_chunk(
+            &[0x40, 0x12, 0x20, 0xD1, 0x55, 0xF6],
+            &mut parser,
+            MessageProfile::OpenTheremin,
+            &mut stats,
+            |message, allowed| {
+                if !allowed {
+                    filtered.push(message.as_bytes().to_vec());
+                }
+            },
+            |message| {
+                sent.push(message.as_bytes().to_vec());
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            sent,
+            vec![
+                vec![0xB1, 0x07, 0x40],
+                vec![0xB1, 0x12, 0x20],
+                vec![0xD1, 0x55]
+            ]
+        );
+        assert_eq!(filtered, vec![vec![0xF6]]);
+        assert_eq!(stats.parsed_messages, 4);
+        assert_eq!(stats.forwarded_messages, 3);
+        assert_eq!(stats.forwarded_midi_bytes, 8);
+        assert_eq!(stats.filtered_messages, 1);
+        assert_eq!(stats.output_errors, 0);
+    }
+
+    #[test]
+    fn core_pipeline_counts_output_failure_without_claiming_forwarding() {
+        let mut parser = MidiParser::default();
+        let mut stats = BridgeStats::default();
+
+        let error = forward_serial_chunk(
+            &[0xB1, 0x07, 0x40],
+            &mut parser,
+            MessageProfile::OpenTheremin,
+            &mut stats,
+            |_, _| {},
+            |_| Err(anyhow!("synthetic MIDI failure")),
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("synthetic MIDI failure"));
+        assert_eq!(stats.parsed_messages, 1);
+        assert_eq!(stats.forwarded_messages, 0);
+        assert_eq!(stats.output_errors, 1);
+    }
+
+    #[test]
+    fn parser_reset_prevents_partial_message_replay_between_sessions() {
+        let mut parser = MidiParser::default();
+        let mut stats = BridgeStats::default();
+        let mut sent = Vec::new();
+
+        forward_serial_chunk(
+            &[0xB1, 0x07],
+            &mut parser,
+            MessageProfile::OpenTheremin,
+            &mut stats,
+            |_, _| {},
+            |message| {
+                sent.push(message.as_bytes().to_vec());
+                Ok(())
+            },
+        )
+        .unwrap();
+        parser.reset_stream();
+        forward_serial_chunk(
+            &[0x40, 0xB1, 0x12, 0x20],
+            &mut parser,
+            MessageProfile::OpenTheremin,
+            &mut stats,
+            |_, _| {},
+            |message| {
+                sent.push(message.as_bytes().to_vec());
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(sent, vec![vec![0xB1, 0x12, 0x20]]);
+        assert_eq!(parser.stats().truncated_messages, 1);
+        assert_eq!(parser.stats().invalid_bytes, 1);
+    }
+}
