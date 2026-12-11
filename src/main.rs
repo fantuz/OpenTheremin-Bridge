@@ -1,11 +1,13 @@
 #![forbid(unsafe_code)]
 
-use std::process::ExitCode;
+use std::io::{self, Write as _};
+use std::process::{Child, Command as ProcessCommand, ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use opentheremin_bridge::ports::{
     format_midi_outputs, format_serial_ports, midi_output_names, serial_ports,
@@ -13,6 +15,10 @@ use opentheremin_bridge::ports::{
 use opentheremin_bridge::runtime::{
     BridgeConfig, DtrMode, MessageProfile, MonitorMode, run_bridge,
 };
+
+const MIDI_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
+const MIDI_DISCOVERY_POLL_INTERVAL: Duration = Duration::from_millis(20);
+const MIDI_DISCOVERY_COMMAND: &str = "list-midi-outputs";
 
 #[derive(Debug, Parser)]
 #[command(
@@ -29,6 +35,8 @@ struct Cli {
 enum Command {
     /// List serial ports and native MIDI outputs.
     List,
+    #[command(name = MIDI_DISCOVERY_COMMAND, hide = true)]
+    ListMidiOutputs,
     /// Run the one-way serial-to-MIDI bridge.
     Run(RunArgs),
 }
@@ -116,19 +124,67 @@ fn main() -> ExitCode {
 fn run() -> Result<()> {
     match Cli::parse().command {
         Command::List => list_ports(),
+        Command::ListMidiOutputs => {
+            match midi_output_names() {
+                Ok(midi) => print!("{}", format_midi_outputs(&midi)),
+                Err(error) => println!("MIDI outputs unavailable: {error:#}"),
+            }
+            Ok(())
+        }
         Command::Run(args) => run_command(args),
     }
 }
 
 fn list_ports() -> Result<()> {
     let serial = serial_ports()?;
-    let midi = midi_output_names()?;
-    print!(
-        "{}\n{}",
-        format_serial_ports(&serial),
-        format_midi_outputs(&midi)
-    );
+    println!("{}", format_serial_ports(&serial));
+    io::stdout()
+        .flush()
+        .context("could not flush serial port listing")?;
+
+    if let Err(error) = probe_midi_outputs() {
+        println!("MIDI outputs unavailable: {error:#}");
+    }
     Ok(())
+}
+
+fn probe_midi_outputs() -> Result<()> {
+    // A native backend can block indefinitely. A separate process lets list
+    // end the probe without waiting for the backend to return.
+    let executable = std::env::current_exe().context("could not locate the bridge executable")?;
+    let mut probe = ProcessCommand::new(executable)
+        .arg(MIDI_DISCOVERY_COMMAND)
+        .stdin(Stdio::null())
+        .spawn()
+        .context("could not start MIDI output discovery")?;
+    wait_for_midi_probe(&mut probe, MIDI_DISCOVERY_TIMEOUT)
+}
+
+fn wait_for_midi_probe(probe: &mut Child, timeout: Duration) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = probe
+            .try_wait()
+            .context("could not check MIDI discovery status")?
+        {
+            ensure!(
+                status.success(),
+                "MIDI discovery process exited with {status}"
+            );
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            probe
+                .kill()
+                .context("MIDI discovery timed out and could not be stopped")?;
+            probe
+                .wait()
+                .context("could not reap the timed-out MIDI discovery process")?;
+            bail!("enumeration timed out after {} ms", timeout.as_millis());
+        }
+        thread::sleep(remaining.min(MIDI_DISCOVERY_POLL_INTERVAL));
+    }
 }
 
 fn run_command(args: RunArgs) -> Result<()> {
@@ -165,4 +221,41 @@ fn run_command(args: RunArgs) -> Result<()> {
     let stats = run_bridge(&config, stop.as_ref())?;
     eprintln!("bridge stopped: {}", stats.summary());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn probe_fixture(stall: bool) -> Child {
+        let mut command = ProcessCommand::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "tests::midi_probe_fixture"])
+            .stdout(Stdio::null());
+        if stall {
+            command.env("OPENTHEREMIN_TEST_STALL_MIDI_PROBE", "1");
+        }
+        command.spawn().unwrap()
+    }
+
+    #[test]
+    fn midi_probe_fixture() {
+        if std::env::var_os("OPENTHEREMIN_TEST_STALL_MIDI_PROBE").is_some() {
+            thread::sleep(Duration::from_secs(30));
+        }
+    }
+
+    #[test]
+    fn completed_probe_succeeds() {
+        let mut probe = probe_fixture(false);
+        wait_for_midi_probe(&mut probe, Duration::from_secs(10)).unwrap();
+    }
+
+    #[test]
+    fn stalled_probe_is_terminated_and_reaped() {
+        let mut probe = probe_fixture(true);
+        let error = wait_for_midi_probe(&mut probe, Duration::from_millis(100)).unwrap_err();
+        assert_eq!(error.to_string(), "enumeration timed out after 100 ms");
+        assert!(!probe.try_wait().unwrap().unwrap().success());
+    }
 }

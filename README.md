@@ -10,27 +10,32 @@ clean-room replacement for the old Processing/Java serial converter: no Java
 runtime is required, and the parser is designed for real MIDI framing rather
 than fixed groups of three bytes.
 
-The first implementation target is Windows with an existing
-[loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) port. Native
-virtual endpoints on macOS and Linux, and an optional Windows MIDI Services
-backend, are part of the portability plan. The initial Windows transport has
-now been validated on a real V4 through CH340 and loopMIDI. The complete
-release checklist is still required before this alpha is described as
-production-supported.
+## Downloads
 
-Windows x64 builds from this repository statically link the MSVC C runtime.
-The portable executable must not require `VCRUNTIME140.dll`, `MSVCP140.dll` or
-the Microsoft Visual C++ Redistributable. CI inspects the release PE import
-table to enforce that contract. This does not remove normal Windows system-DLL
-dependencies or the separate loopMIDI requirement; see
-[`docs/windows-packaging.md`](docs/windows-packaging.md).
+The release workflow builds a standalone executable for each of these targets.
+You can run the executable from its extracted archive without installing Rust,
+Cargo or Java. Each build uses the operating system's MIDI and serial services.
+
+| Archive | Target and host requirements |
+| --- | --- |
+| Windows x64 ZIP | Windows 11 is the clean-host test target. The executable links the MSVC runtime statically. Use an existing WinMM destination such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). |
+| macOS arm64 tar.gz | Apple Silicon. The deployment target is macOS 14.0 and the packaging runner is macOS 26. Use an existing CoreMIDI destination such as an IAC bus. |
+| Linux x86-64 tar.gz | Ubuntu 22.04 is the build and runtime baseline. The executable uses glibc, ALSA and libudev. Use an existing ALSA Sequencer destination. |
+
+Check [GitHub Releases](https://github.com/fantuz/OpenTheremin-Bridge/releases)
+for published archives, and the
+[Release packages workflow](https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml)
+for CI candidates. The [release guide](docs/releasing.md) explains how to verify
+downloads and configure MIDI routing on each platform. Windows has been
+exercised on a real V4 through CH340 and loopMIDI. Each published version and
+target has its own portability and hardware test record.
 
 ## Current compatibility
 
 The bridge is being developed with the controller firmware in
 [`fantuznet/OpenTheremin_V4_with_MIDI`](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI).
 The exact profile contract, legacy-converter limits and release-pairing rules
-are recorded in [`docs/firmware-compatibility.md`](docs/firmware-compatibility.md).
+are recorded in the [firmware compatibility guide](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/firmware-compatibility.md).
 Its shared-transport build uses:
 
 ```text
@@ -62,13 +67,19 @@ that configuration, so these bytes are defaults rather than parser invariants.
 3. Connect the Theremin and identify its COM port:
 
    ```powershell
-   opentheremin-bridge list
+   .\opentheremin-bridge.exe list
    ```
+
+   `list` shows the names to pass to `--serial` and `--midi-out`. Skip it if
+   you already know both names. It reports the serial devices first. If the
+   MIDI backend takes more than three seconds, `list` reports the timeout and
+   exits successfully with the serial results. Use the next steps to check
+   whether MIDI data is actually flowing.
 
 4. Start the one-way bridge:
 
    ```powershell
-   opentheremin-bridge run --serial COM11 --baud 31250 --midi-out "Theremin OUT" --monitor decoded
+   .\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "Theremin OUT" --monitor decoded
    ```
 
    `decoded` monitoring is for diagnosis. Once the route is proven, use
@@ -84,18 +95,11 @@ OpenTheremin controller use case.
 
 ## Platform model
 
-The CH340 USB connection is a serial device, not a USB MIDI-class device, so
-every operating system needs a bridge. The native MIDI endpoint differs:
-
-| Platform | MVP/roadmap output path |
-| --- | --- |
-| Windows 10 and Windows 11 | **Initial target:** existing loopMIDI port through WinMM |
-| macOS | **Planned:** existing CoreMIDI/IAC destination, then an app-owned source |
-| Linux | **Planned:** existing ALSA destination, then an app-owned Sequencer source |
-| Recent Windows 11 | **Planned:** optional Windows MIDI Services backend |
-
-A physical DIN output connected to a conventional USB-MIDI interface does not
-need this program.
+The CH340 USB connection presents a serial device on every operating system.
+The bridge sends its bytes to an existing native MIDI destination. On macOS
+and Linux, set up your destination first, then run `./opentheremin-bridge list`
+to find its exact name. The [release guide](docs/releasing.md) has examples.
+A physical DIN output can go directly to a conventional USB-MIDI interface.
 
 ## Why a full MIDI parser matters
 
@@ -150,25 +154,19 @@ cargo build --locked --release --all-features
 
 The executable is written to `target/release/`. CI repeats formatting, linting
 and tests and builds on Windows, macOS and Ubuntu. The final two commands are
-Windows-only: they reject imports from the Visual C++ Redistributable, exercise
-the CLI from a fresh path containing spaces under a minimal `PATH`, and emit a
-SHA-256 file. CI uploads the executable and checksum as a short-lived candidate
-artifact for review; it is not automatically a public release.
-See
-[`docs/testing.md`](docs/testing.md) for the verification boundary and hardware
-smoke test.
+Windows-only. They reject Visual C++ Redistributable imports, exercise the CLI
+under a minimal `PATH`, and write a SHA-256 file. The separate release workflow
+checks the executable extracted from each archive and uploads the packages for
+review. See [testing](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md)
+for the hardware smoke procedure.
 
 ## Design and roadmap
 
-- [`docs/architecture.md`](docs/architecture.md) — parser, reconnect and latency
-  design
-- [`docs/firmware-compatibility.md`](docs/firmware-compatibility.md) — paired
-  firmware profiles and release provenance
-- [`docs/windows-midi-services.md`](docs/windows-midi-services.md) — native
-  Windows 11 endpoint roadmap
-- [`docs/windows-packaging.md`](docs/windows-packaging.md) — static CRT,
-  dependency inspection and clean-machine release gate
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution and review requirements
+- Parser, reconnect and latency design [Architecture](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/architecture.md)
+- Paired firmware profiles and release provenance [Firmware compatibility](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/firmware-compatibility.md)
+- Native Windows 11 endpoint roadmap [Windows MIDI Services](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-midi-services.md)
+- Static CRT, dependency inspection and clean-machine tests [Windows packaging](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-packaging.md)
+- Contribution and review requirements [Contributing](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/CONTRIBUTING.md)
 
 ## Licence
 

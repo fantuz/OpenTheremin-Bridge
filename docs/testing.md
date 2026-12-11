@@ -25,6 +25,13 @@ case-insensitive matches, unique substring matches, ambiguity rejection and
 safe automatic serial selection. Tests must never depend on the developer's
 actual COM or MIDI devices.
 
+The CLI tests exercise the MIDI discovery deadline with both a normally
+exiting child process and a deliberately stalled one. For the timeout case,
+check that the child is terminated and reaped. On Windows Sandbox, a
+`MIDI outputs unavailable: enumeration timed out` line after the serial
+section shows that the diagnostic returned partial results. A separate
+healthy-host check is still needed to verify native MIDI enumeration.
+
 Core pipeline tests feed synthetic serial chunks into the real parser and a
 capturing MIDI-send closure. They assert byte-for-byte output, strict-profile
 filtering, output-error accounting and no replay of partial input after a
@@ -78,6 +85,10 @@ and writes a SHA-256 sidecar. CI uploads the EXE, checksum, Cargo manifest and
 lockfile, verification scripts, and packaging notes as a 14-day review
 artifact. GitHub-hosted CI cannot access the real Theremin or prove the state
 of a separately managed clean Windows installation.
+
+The separate [release workflow](releasing.md) tests the executables unpacked
+from the Windows, macOS and Linux release archives. It records each target,
+runner, version and dependency report alongside the archive and its checksum.
 
 ## Windows package portability
 
@@ -149,9 +160,9 @@ Run the test both idle and under representative desktop load.
 
 ## Release gate
 
-Do not label a build stable until all CI jobs pass and at least one real Windows
-hardware run completes the smoke test. A portable Windows artifact must also
-pass the PE import check and a clean-Windows launch without a preinstalled
-Visual C++ Redistributable. Native macOS/Linux endpoints and Windows MIDI
-Services require their own platform evidence before being advertised as
-supported rather than experimental.
+For each stable platform, record passing CI, a clean-host launch and a real
+31,250-baud serial-to-MIDI smoke test for the exact archive hash. A portable
+Windows artifact also needs a passing PE import check and a Windows 11 launch
+without a preinstalled Visual C++ Redistributable. On macOS use a CoreMIDI
+destination. On Linux use ALSA Sequencer. Windows MIDI Services requires its
+own backend and platform evidence.
