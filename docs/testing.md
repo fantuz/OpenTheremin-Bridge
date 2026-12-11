@@ -54,6 +54,51 @@ An additional job checks the declared Rust 1.85 minimum. The release build is
 compiled on every platform even though CI artifacts are not yet presented as
 signed releases.
 
+On `x86_64-pc-windows-msvc`, [`.cargo/config.toml`](../.cargo/config.toml)
+enables Rust's `crt-static` target feature. The Windows CI job then runs:
+
+```text
+./scripts/verify-windows-static-crt.ps1 -Binary target/release/opentheremin-bridge.exe
+```
+
+The script locates the Visual C++ toolchain's `dumpbin.exe`, parses the PE
+dependency table and fails on versioned Visual C++ Redistributable families:
+`VCRUNTIME`, `MSVCP`, `MSVCR`, `CONCRT`, `VCOMP`, `VCCORLIB`, `VCAMP`, MFC/MFCM
+and ATL. Requiring a version digit avoids false positives for Windows system
+DLLs such as `MFCORE.DLL` and `MSVCP_WIN.DLL`. The script also fails closed if
+no dependencies can be parsed and self-checks representative allowed and
+forbidden names on every run. This guards the portable-package contract against
+a toolchain or native-dependency change; it does not replace a clean-machine
+launch test.
+
+The Windows job also runs `scripts/smoke-windows-release.ps1`. That script
+copies the executable to a new temporary path containing spaces, reduces
+`PATH` to Windows system directories, runs `--version`, `--help` and `list`,
+and writes a SHA-256 sidecar. CI uploads the EXE, checksum, Cargo manifest and
+lockfile, verification scripts, and packaging notes as a 14-day review
+artifact. GitHub-hosted CI cannot access the real Theremin or prove the state
+of a separately managed clean Windows installation.
+
+## Windows package portability
+
+For a release candidate, perform all of these checks on the exact executable
+that will be archived:
+
+1. Build with the locked dependency graph and the repository configuration.
+2. Run the PE import check above and record the complete dependency list.
+3. Record the executable and archive SHA-256 values.
+4. Extract the archive into a new path containing spaces and run `--version`,
+   `--help` and `list` with no Rust or Visual Studio directories on `PATH`.
+5. Launch it on a clean Windows 11 VM or Windows Sandbox that has never had the
+   Visual C++ Redistributable installed.
+6. Repeat the COM-to-loopMIDI hardware smoke because static linkage produces a
+   different executable from every previously tested dynamic build.
+
+Static CRT linkage removes this particular redistributable prerequisite, but
+the executable still depends on supported Windows APIs, the CH340 driver and a
+MIDI destination. See [Windows packaging](windows-packaging.md) for rationale,
+servicing responsibilities and release evidence.
+
 ## Windows hardware smoke test
 
 The core Windows transport has been observed on a real controller at 31,250
@@ -105,6 +150,8 @@ Run the test both idle and under representative desktop load.
 ## Release gate
 
 Do not label a build stable until all CI jobs pass and at least one real Windows
-hardware run completes the smoke test. Native macOS/Linux endpoints and Windows
-MIDI Services require their own platform evidence before being advertised as
+hardware run completes the smoke test. A portable Windows artifact must also
+pass the PE import check and a clean-Windows launch without a preinstalled
+Visual C++ Redistributable. Native macOS/Linux endpoints and Windows MIDI
+Services require their own platform evidence before being advertised as
 supported rather than experimental.

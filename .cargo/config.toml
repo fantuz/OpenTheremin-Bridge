@@ -1,0 +1,5 @@
+# Keep the portable Windows x64 executable independent of the separately
+# installed Microsoft Visual C++ Redistributable. CI verifies the resulting PE
+# import table; changing or removing this setting requires release review.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

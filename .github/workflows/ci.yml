@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "feat/**", "fix/**"]
+    branches: [main, "feat/**", "fix/**", "build/**"]
   pull_request:
 
 permissions:
@@ -65,3 +65,32 @@ jobs:
         run: cargo test --locked --all-targets --all-features
       - name: Build release binary
         run: cargo build --locked --release --all-features
+      - name: Verify portable Windows CRT linkage
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/verify-windows-static-crt.ps1 -Binary target/release/opentheremin-bridge.exe
+      - name: Smoke portable Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: >-
+          ./scripts/smoke-windows-release.ps1
+          -Binary target/release/opentheremin-bridge.exe
+          -ChecksumFile target/release/opentheremin-bridge.exe.sha256
+      - name: Upload Windows static-CRT candidate
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentheremin-bridge-windows-x86_64-static-crt-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            .cargo/config.toml
+            Cargo.lock
+            Cargo.toml
+            target/release/opentheremin-bridge.exe
+            target/release/opentheremin-bridge.exe.sha256
+            scripts/verify-windows-static-crt.ps1
+            scripts/smoke-windows-release.ps1
+            README.md
+            LICENSE
+            docs/windows-packaging.md
