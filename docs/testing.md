@@ -79,6 +79,10 @@ lockfile, verification scripts, and packaging notes as a 14-day review
 artifact. GitHub-hosted CI cannot access the real Theremin or prove the state
 of a separately managed clean Windows installation.
 
+The separate [release workflow](releasing.md) tests the executables unpacked
+from the Windows, macOS and Linux release archives. It records each target,
+runner, version and dependency report alongside the archive and its checksum.
+
 ## Windows package portability
 
 For a release candidate, perform all of these checks on the exact executable
@@ -149,9 +153,9 @@ Run the test both idle and under representative desktop load.
 
 ## Release gate
 
-Do not label a build stable until all CI jobs pass and at least one real Windows
-hardware run completes the smoke test. A portable Windows artifact must also
-pass the PE import check and a clean-Windows launch without a preinstalled
-Visual C++ Redistributable. Native macOS/Linux endpoints and Windows MIDI
-Services require their own platform evidence before being advertised as
-supported rather than experimental.
+For each stable platform, record passing CI, a clean-host launch and a real
+31,250-baud serial-to-MIDI smoke test for the exact archive hash. A portable
+Windows artifact also needs a passing PE import check and a Windows 11 launch
+without a preinstalled Visual C++ Redistributable. On macOS use a CoreMIDI
+destination. On Linux use ALSA Sequencer. Windows MIDI Services requires its
+own backend and platform evidence.
