@@ -122,7 +122,7 @@ fn run() -> Result<()> {
 
 fn list_ports() -> Result<()> {
     let serial = serial_ports()?;
-    print!("{}\n", format_serial_ports(&serial));
+    println!("{}", format_serial_ports(&serial));
     match midi_output_names() {
         Ok(midi) => print!("{}", format_midi_outputs(&midi)),
         Err(error) => println!("MIDI outputs unavailable: {error:#}"),
