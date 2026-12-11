@@ -70,6 +70,12 @@ that configuration, so these bytes are defaults rather than parser invariants.
    .\opentheremin-bridge.exe list
    ```
 
+   `list` shows the names to pass to `--serial` and `--midi-out`. Skip it if
+   you already know both names. It reports the serial devices first. If the
+   MIDI backend takes more than three seconds, `list` reports the timeout and
+   exits successfully with the serial results. Use the next steps to check
+   whether MIDI data is actually flowing.
+
 4. Start the one-way bridge:
 
    ```powershell

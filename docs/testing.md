@@ -25,6 +25,13 @@ case-insensitive matches, unique substring matches, ambiguity rejection and
 safe automatic serial selection. Tests must never depend on the developer's
 actual COM or MIDI devices.
 
+The CLI tests exercise the MIDI discovery deadline with both a normally
+exiting child process and a deliberately stalled one. For the timeout case,
+check that the child is terminated and reaped. On Windows Sandbox, a
+`MIDI outputs unavailable: enumeration timed out` line after the serial
+section shows that the diagnostic returned partial results. A separate
+healthy-host check is still needed to verify native MIDI enumeration.
+
 Core pipeline tests feed synthetic serial chunks into the real parser and a
 capturing MIDI-send closure. They assert byte-for-byte output, strict-profile
 filtering, output-error accounting and no replay of partial input after a
