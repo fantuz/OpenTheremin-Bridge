@@ -1,6 +1,6 @@
 [package]
 name = "opentheremin-bridge"
-version = "0.2.0"
+version = "0.2.0-rc.2"
 edition = "2024"
 rust-version = "1.85"
 description = "A robust serial-to-MIDI bridge for OpenTheremin V4"
@@ -29,7 +29,7 @@ serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-native-windows-gui = { version = "1.0.13", default-features = false, features = ["animation-timer", "combobox"], optional = true }
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["animation-timer", "combobox", "textbox"], optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"], optional = true }

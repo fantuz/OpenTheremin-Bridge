@@ -152,6 +152,28 @@ pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStat
             delay.as_secs_f64()
         ),
         BridgeEvent::Stats(stats) => eprintln!("stats: {}", stats.summary()),
+        BridgeEvent::SerialBytes { elapsed, bytes } => {
+            println!("{:>10.3} ms  serial  {}", millis(elapsed), hex_bytes(bytes));
+        }
+        BridgeEvent::MidiMessage {
+            elapsed,
+            message,
+            allowed,
+        } => {
+            if allowed {
+                println!(
+                    "{:>10.3} ms  MIDI     {}",
+                    millis(elapsed),
+                    describe_message(message)
+                );
+            } else {
+                println!(
+                    "{:>10.3} ms  filtered {}",
+                    millis(elapsed),
+                    describe_message(message)
+                );
+            }
+        }
     })
 }
 
@@ -167,6 +189,15 @@ pub enum BridgeEvent<'a> {
         delay: Duration,
     },
     Stats(BridgeStats),
+    SerialBytes {
+        elapsed: Duration,
+        bytes: &'a [u8],
+    },
+    MidiMessage {
+        elapsed: Duration,
+        message: &'a MidiMessage,
+        allowed: bool,
+    },
 }
 
 /// Runs the bridge using exact port names and sends updates to `report`.
@@ -303,11 +334,10 @@ fn run_session(
                     .serial_bytes
                     .saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
                 if config.monitor == MonitorMode::Hex {
-                    println!(
-                        "{:>10.3} ms  serial  {}",
-                        session_started.elapsed().as_secs_f64() * 1_000.0,
-                        hex_bytes(&buffer[..count])
-                    );
+                    report(BridgeEvent::SerialBytes {
+                        elapsed: session_started.elapsed(),
+                        bytes: &buffer[..count],
+                    });
                 }
 
                 if let Err(error) = forward_serial_chunk(
@@ -316,18 +346,14 @@ fn run_session(
                     config.profile,
                     stats,
                     |message, allowed| {
-                        if !allowed && config.monitor != MonitorMode::Off {
-                            println!(
-                                "{:>10.3} ms  filtered {}",
-                                session_started.elapsed().as_secs_f64() * 1_000.0,
-                                describe_message(message)
-                            );
-                        } else if allowed && config.monitor == MonitorMode::Decoded {
-                            println!(
-                                "{:>10.3} ms  MIDI     {}",
-                                session_started.elapsed().as_secs_f64() * 1_000.0,
-                                describe_message(message)
-                            );
+                        if config.monitor == MonitorMode::Decoded
+                            || (!allowed && config.monitor == MonitorMode::Hex)
+                        {
+                            report(BridgeEvent::MidiMessage {
+                                elapsed: session_started.elapsed(),
+                                message,
+                                allowed,
+                            });
                         }
                     },
                     |message| {
@@ -531,7 +557,8 @@ fn channel(status: u8) -> u8 {
     (status & 0x0F) + 1
 }
 
-fn hex_bytes(bytes: &[u8]) -> String {
+#[must_use]
+pub fn hex_bytes(bytes: &[u8]) -> String {
     let mut rendered = String::with_capacity(bytes.len().saturating_mul(3));
     for (index, byte) in bytes.iter().enumerate() {
         if index != 0 {
@@ -540,6 +567,10 @@ fn hex_bytes(bytes: &[u8]) -> String {
         let _ = write!(rendered, "{byte:02X}");
     }
     rendered
+}
+
+fn millis(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1_000.0
 }
 
 fn sleep_interruptibly(duration: Duration, stop: &AtomicBool) {

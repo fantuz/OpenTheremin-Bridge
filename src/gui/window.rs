@@ -1,11 +1,19 @@
 use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::Result;
 use native_windows_gui as nwg;
+use opentheremin_bridge::runtime::MonitorMode;
 
 use super::worker::{Event, Worker};
+
+const WINDOW_WIDTH: u32 = 534;
+const COMPACT_HEIGHT: u32 = 462;
+const MONITOR_HEIGHT: u32 = 625;
+const MONITOR_LINES: usize = 120;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 enum Phase {
@@ -24,6 +32,7 @@ struct State {
     worker: Option<Worker>,
     serial_ports: Vec<(String, bool)>,
     has_detail: bool,
+    monitor_lines: VecDeque<String>,
 }
 
 #[derive(Default)]
@@ -34,10 +43,13 @@ struct BridgeWindow {
     stop: nwg::Button,
     serial: nwg::ComboBox<String>,
     midi: nwg::ComboBox<String>,
+    monitor: nwg::ComboBox<String>,
     heading: nwg::Label,
     baud: nwg::Label,
     serial_label: nwg::Label,
     midi_label: nwg::Label,
+    monitor_label: nwg::Label,
+    monitor_output: nwg::TextBox,
     status: nwg::Label,
     detail: nwg::Label,
     counters: nwg::Label,
@@ -46,6 +58,7 @@ struct BridgeWindow {
     body_font: nwg::Font,
     heading_font: nwg::Font,
     strong_font: nwg::Font,
+    monitor_font: nwg::Font,
     smoke: bool,
 }
 
@@ -91,10 +104,9 @@ impl BridgeWindow {
             .size(16)
             .weight(600)
             .build(&mut ui.strong_font)?;
-
         nwg::Window::builder()
             .title("OpenTheremin Bridge")
-            .size((534, 424))
+            .size((534, 462))
             .center(true)
             .flags(nwg::WindowFlags::WINDOW | nwg::WindowFlags::MINIMIZE_BOX)
             .build(&mut ui.window)?;
@@ -121,11 +133,12 @@ impl BridgeWindow {
             .build(&mut ui.serial_label)?;
         label("MIDI output destination", 24, 181, 474, 24, &ui.strong_font)
             .build(&mut ui.midi_label)?;
-        label("Stopped", 24, 308, 248, 24, &ui.strong_font).build(&mut ui.status)?;
-        label("", 24, 334, 474, 44, &ui.body_font)
+        label("Monitor", 24, 258, 115, 24, &ui.strong_font).build(&mut ui.monitor_label)?;
+        label("Stopped", 24, 353, 248, 24, &ui.strong_font).build(&mut ui.status)?;
+        label("", 24, 379, 474, 44, &ui.body_font)
             .v_align(nwg::VTextAlign::Top)
             .build(&mut ui.detail)?;
-        label("", 285, 308, 213, 24, &ui.body_font)
+        label("", 285, 353, 213, 24, &ui.body_font)
             .h_align(nwg::HTextAlign::Right)
             .build(&mut ui.counters)?;
 
@@ -144,11 +157,12 @@ impl BridgeWindow {
             .flags(combos)
             .parent(&ui.window)
             .build(&mut ui.midi)?;
+        ui.build_monitor()?;
 
         let button = |text, x, width| {
             nwg::Button::builder()
                 .text(text)
-                .position((x, 259))
+                .position((x, 304))
                 .size((width, 34))
                 .font(Some(&ui.body_font))
                 .flags(nwg::ButtonFlags::VISIBLE | nwg::ButtonFlags::TAB_STOP)
@@ -167,6 +181,31 @@ impl BridgeWindow {
         Ok(ui)
     }
 
+    fn build_monitor(&mut self) -> Result<()> {
+        nwg::Font::builder()
+            .family("Consolas")
+            .size(14)
+            .build(&mut self.monitor_font)?;
+        nwg::ComboBox::builder()
+            .position((140, 255))
+            .size((140, 108))
+            .font(Some(&self.body_font))
+            .flags(nwg::ComboBoxFlags::VISIBLE | nwg::ComboBoxFlags::TAB_STOP)
+            .collection(["Off", "Decoded", "Hex"].map(str::to_owned).to_vec())
+            .selected_index(Some(0))
+            .parent(&self.window)
+            .build(&mut self.monitor)?;
+        nwg::TextBox::builder()
+            .position((24, 429))
+            .size((474, 146))
+            .font(Some(&self.monitor_font))
+            .flags(nwg::TextBoxFlags::VSCROLL | nwg::TextBoxFlags::TAB_STOP)
+            .readonly(true)
+            .parent(&self.window)
+            .build(&mut self.monitor_output)?;
+        Ok(())
+    }
+
     fn handle(&self, event: nwg::Event, handle: nwg::ControlHandle) {
         match event {
             nwg::Event::OnWindowClose if handle == self.window.handle => {
@@ -177,6 +216,9 @@ impl BridgeWindow {
             nwg::Event::OnButtonClick if handle == self.start.handle => self.start(),
             nwg::Event::OnButtonClick if handle == self.stop.handle => self.stop(),
             nwg::Event::OnTimerTick if handle == self.timer.handle => self.poll(),
+            nwg::Event::OnComboxBoxSelection if handle == self.monitor.handle => {
+                self.update_monitor_panel();
+            }
             nwg::Event::OnComboxBoxSelection => {
                 if self.state.borrow().phase == Phase::Idle {
                     self.show_selection_help();
@@ -204,9 +246,14 @@ impl BridgeWindow {
         let Some(midi) = self.midi.selection_string() else {
             return;
         };
+        let mode = self.monitor_mode();
+        self.clear_monitor();
+        if mode != MonitorMode::Off {
+            self.monitor_output.set_text("Waiting for MIDI…");
+        }
         self.counters.set_text("");
         self.launch(
-            Worker::start(&serial, &midi),
+            Worker::start(&serial, &midi, mode),
             Phase::Starting,
             "Connecting…",
         );
@@ -266,6 +313,7 @@ impl BridgeWindow {
             .as_mut()
             .map(Worker::poll)
             .unwrap_or_default();
+        let mut monitor_updated = false;
         for event in events {
             match event {
                 Event::SerialPorts(_) => {}
@@ -294,6 +342,14 @@ impl BridgeWindow {
                     self.counters
                         .set_text(&format!("{forwarded} sent  •  {output_errors} errors"));
                 }
+                Event::Monitor(line) => {
+                    let mut state = self.state.borrow_mut();
+                    if state.monitor_lines.len() == MONITOR_LINES {
+                        state.monitor_lines.pop_front();
+                    }
+                    state.monitor_lines.push_back(line);
+                    monitor_updated = true;
+                }
                 Event::Status(detail) => {
                     let mut state = self.state.borrow_mut();
                     state.has_detail = true;
@@ -316,6 +372,49 @@ impl BridgeWindow {
                 }
             }
         }
+        if monitor_updated {
+            self.show_monitor_lines();
+        }
+    }
+
+    fn monitor_mode(&self) -> MonitorMode {
+        match self.monitor.selection() {
+            Some(1) => MonitorMode::Decoded,
+            Some(2) => MonitorMode::Hex,
+            _ => MonitorMode::Off,
+        }
+    }
+
+    fn clear_monitor(&self) {
+        self.state.borrow_mut().monitor_lines.clear();
+        self.monitor_output.clear();
+    }
+
+    fn update_monitor_panel(&self) {
+        self.clear_monitor();
+        let enabled = self.monitor_mode() != MonitorMode::Off;
+        if enabled {
+            self.monitor_output
+                .set_text("Start the bridge to see MIDI.");
+        }
+        self.monitor_output.set_visible(enabled);
+        self.window.set_size(
+            WINDOW_WIDTH,
+            if enabled {
+                MONITOR_HEIGHT
+            } else {
+                COMPACT_HEIGHT
+            },
+        );
+    }
+
+    fn show_monitor_lines(&self) {
+        let mut text = String::new();
+        for line in &self.state.borrow().monitor_lines {
+            let _ = writeln!(text, "{line}");
+        }
+        self.monitor_output.set_text_unix2dos(&text);
+        self.monitor_output.scroll_lastline();
     }
 
     fn worker_finished(&self) {
@@ -420,6 +519,7 @@ impl BridgeWindow {
         let idle = phase == Phase::Idle;
         self.serial.set_enabled(idle && self.serial.len() > 0);
         self.midi.set_enabled(idle && self.midi.len() > 0);
+        self.monitor.set_enabled(idle);
         self.refresh.set_enabled(idle);
         self.start.set_enabled(
             idle && self.serial.selection().is_some() && self.midi.selection().is_some(),

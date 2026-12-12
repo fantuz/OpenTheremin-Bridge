@@ -1,13 +1,16 @@
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, ensure};
 use eframe::egui;
+use opentheremin_bridge::runtime::MonitorMode;
 
 use super::worker::{Event, Worker};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(75);
+const MONITOR_LINES: usize = 120;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 enum Phase {
@@ -28,6 +31,8 @@ struct BridgeWindow {
     midi: Vec<String>,
     serial_selection: Option<usize>,
     midi_selection: Option<usize>,
+    monitor: MonitorMode,
+    monitor_lines: VecDeque<String>,
     forwarded: u64,
     output_errors: u64,
     status: String,
@@ -41,8 +46,8 @@ pub(super) fn run(smoke: bool) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("OpenTheremin Bridge")
-            .with_inner_size([510.0, 384.0])
-            .with_min_inner_size([400.0, 330.0]),
+            .with_inner_size([510.0, 470.0])
+            .with_min_inner_size([400.0, 424.0]),
         ..Default::default()
     };
     eframe::run_native(
@@ -103,7 +108,8 @@ impl BridgeWindow {
         };
         self.forwarded = 0;
         self.output_errors = 0;
-        let worker = Worker::start(&self.serial[serial].0, &self.midi[midi]);
+        self.monitor_lines.clear();
+        let worker = Worker::start(&self.serial[serial].0, &self.midi[midi], self.monitor);
         self.launch(worker, Phase::Connecting);
     }
 
@@ -131,6 +137,12 @@ impl BridgeWindow {
                 } => {
                     self.forwarded = forwarded;
                     self.output_errors = output_errors;
+                }
+                Event::Monitor(line) => {
+                    if self.monitor_lines.len() == MONITOR_LINES {
+                        self.monitor_lines.pop_front();
+                    }
+                    self.monitor_lines.push_back(line);
                 }
                 Event::Status(status) => {
                     self.status = status;
@@ -234,6 +246,11 @@ impl BridgeWindow {
                 |index| self.midi[index].clone(),
             );
         });
+        let previous_mode = self.monitor;
+        select_monitor(ui, idle, &mut self.monitor);
+        if self.monitor != previous_mode {
+            self.monitor_lines.clear();
+        }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui
@@ -283,6 +300,35 @@ impl BridgeWindow {
         if !detail.is_empty() {
             ui.add(egui::Label::new(detail).wrap().selectable(true));
         }
+        self.draw_monitor(ui);
+    }
+
+    fn draw_monitor(&self, ui: &mut egui::Ui) {
+        if self.monitor == MonitorMode::Off {
+            return;
+        }
+        ui.separator();
+        if self.monitor_lines.is_empty() {
+            ui.weak(if self.phase == Phase::Idle {
+                "Start the bridge to display messages."
+            } else {
+                "Waiting for MIDI data…"
+            });
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("monitor output")
+            .max_height(108.0)
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                for line in &self.monitor_lines {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(line).monospace())
+                            .wrap()
+                            .selectable(true),
+                    );
+                }
+            });
     }
 }
 
@@ -315,6 +361,30 @@ impl eframe::App for BridgeWindow {
             context.request_repaint_after(POLL_INTERVAL);
         }
     }
+}
+
+fn select_monitor(ui: &mut egui::Ui, enabled: bool, mode: &mut MonitorMode) {
+    ui.horizontal(|ui| {
+        let label = ui.strong("Monitor");
+        ui.add_enabled_ui(enabled, |ui| {
+            let selected = match mode {
+                MonitorMode::Off => "Off",
+                MonitorMode::Decoded => "Decoded",
+                MonitorMode::Hex => "Hex",
+            };
+            egui::ComboBox::from_id_salt("monitor mode")
+                .width(104.0)
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(mode, MonitorMode::Off, "Off");
+                    ui.selectable_value(mode, MonitorMode::Decoded, "Decoded");
+                    ui.selectable_value(mode, MonitorMode::Hex, "Hex");
+                })
+                .response
+                .labelled_by(label.id)
+                .on_disabled_hover_text("Stop the bridge to change the monitor mode.");
+        });
+    });
 }
 
 fn select_port(

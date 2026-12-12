@@ -32,6 +32,12 @@ can still list serial ports and report that MIDI outputs are unavailable.
 The `run` command requires the native MIDI backend and an accessible destination.
 Close any serial monitor or other bridge that owns the USB serial port.
 
+The desktop app starts with its monitor off. Choose **Decoded** to see MIDI
+messages and values, or **Hex** to see raw incoming serial bytes. Select the
+mode before starting. The rolling preview can omit lines if traffic arrives
+faster than the display can keep up. The forwarding count still reports
+messages sent to the selected destination.
+
 ### Windows x64
 
 The `x86_64-pc-windows-msvc` executables use the static MSVC runtime. CI checks
@@ -93,7 +99,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.2.0_amd64.deb
+sudo apt install ./opentheremin-bridge_0.2.0-rc.2_amd64.deb
 ```
 
 Open a receiving ALSA Sequencer app or MIDI destination before starting the

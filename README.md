@@ -72,6 +72,11 @@ that configuration, so these bytes are defaults rather than parser invariants.
    number of forwarded messages. In your MIDI receiver, select the destination
    as its input. Select **Stop bridge** to release the serial port.
 
+To inspect traffic, choose **Monitor → Decoded** for MIDI message names,
+channels and values, or **Hex** for incoming serial bytes, then start the
+bridge. The view keeps the most recent lines. Monitor defaults to **Off**.
+Stop the bridge before switching modes.
+
 Bridge v0.1.0 shipped the command-line tool. Use a newer release or the
 [CI candidate packages](https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml)
 for the desktop app. [Platform setup and system requirements](docs/releasing.md)
