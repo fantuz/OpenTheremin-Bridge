@@ -141,7 +141,7 @@ jobs:
       - name: Build and smoke-test the Linux desktop package
         if: runner.os == 'Linux'
         shell: bash
-        run: bash scripts/installers/linux.sh "target/$TARGET/release" "$BRIDGE_VERSION" dist
+        run: bash scripts/installers/linux.sh "target/$TARGET/release" "$BRIDGE_VERSION" dist --smoke-install
 
       - uses: actions/upload-artifact@v4
         with:
@@ -159,6 +159,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           pattern: bridge-package-*
@@ -193,3 +197,7 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" "${packages[@]}" SHA256SUMS "${flags[@]}" \
             --notes "Portable GUI and CLI archives and native install packages passed CI for Windows x64, macOS Apple Silicon and Linux x86_64. Review the build metadata, operating system prerequisites and live hardware evidence before publication."
+          releases=$(mktemp)
+          trap 'rm -f -- "$releases"' EXIT
+          gh api --paginate --slurp "repos/$GH_REPO/releases" > "$releases"
+          python3 ../scripts/verify-draft-assets.py "$RELEASE_TAG" "$releases" SHA256SUMS
