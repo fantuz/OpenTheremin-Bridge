@@ -1,7 +1,7 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
-        && std::env::var_os("CARGO_FEATURE_WINDOWS_GUI").is_some()
+        && std::env::var_os("CARGO_FEATURE_GUI").is_some()
     {
         // The native window library imports Common Controls v6 functions.
         // Embed the dependency so the GUI needs no external manifest or DLL.

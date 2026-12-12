@@ -1,5 +1,4 @@
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
-use std::os::windows::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +16,6 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const DISCOVER_COMMAND: &str = "--internal-discover";
 pub(super) const RUN_COMMAND: &str = "--internal-forward";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(6);
 const STOP_TIMEOUT: Duration = Duration::from_millis(750);
@@ -63,9 +61,15 @@ impl Worker {
     fn spawn(arguments: &[&str], discovering: bool) -> Result<Self> {
         let executable =
             std::env::current_exe().context("Could not locate the Bridge executable")?;
-        let mut child = Command::new(executable)
+        let mut command = Command::new(executable);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command
             .args(arguments)
-            .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -88,7 +92,7 @@ impl Worker {
                 }
             });
         if let Err(error) = reader {
-            let _ = child.kill();
+            let _ = terminate(&mut child);
             return Err(error).context("Could not read from the background Bridge process");
         }
         let (timeout, message) = if discovering {
@@ -161,7 +165,7 @@ impl Worker {
 
         if let Some((deadline, message)) = self.deadline {
             if Instant::now() >= deadline {
-                if let Err(error) = self.terminate() {
+                if let Err(error) = terminate(&mut self.child) {
                     updates.push(Event::Status(format!(
                         "Could not stop the Bridge process: {error}"
                     )));
@@ -185,19 +189,23 @@ impl Worker {
         self.child.stdin.take();
         self.deadline = Some((Instant::now() + STOP_TIMEOUT, "Stopping timed out."));
     }
-
-    fn terminate(&mut self) -> io::Result<()> {
-        if self.child.try_wait()?.is_none() {
-            self.child.kill()?;
-        }
-        Ok(())
-    }
 }
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        let _ = self.terminate();
+        let _ = terminate(&mut self.child);
     }
+}
+
+fn terminate(child: &mut Child) -> io::Result<()> {
+    if child.try_wait()?.is_none() {
+        let killed = child.kill();
+        if killed.is_err() && child.try_wait()?.is_none() {
+            killed?;
+        }
+        child.wait()?;
+    }
+    Ok(())
 }
 
 pub(super) fn emit(event: &Event) -> Result<()> {

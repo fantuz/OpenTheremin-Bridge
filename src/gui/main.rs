@@ -1,11 +1,14 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[path = "desktop.rs"]
 mod window;
 #[cfg(windows)]
+mod window;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod worker;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn main() -> std::process::ExitCode {
     use std::ffi::OsStr;
     use std::process::ExitCode;
@@ -14,7 +17,10 @@ fn main() -> std::process::ExitCode {
     let result = match args.first().map(std::ffi::OsString::as_os_str) {
         None => {
             if let Err(error) = window::run(false) {
+                #[cfg(windows)]
                 native_windows_gui::error_message("OpenTheremin Bridge", &format!("{error:#}"));
+                #[cfg(not(windows))]
+                eprintln!("OpenTheremin Bridge could not open: {error:#}");
                 return ExitCode::FAILURE;
             }
             return ExitCode::SUCCESS;
@@ -46,8 +52,8 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn main() -> std::process::ExitCode {
-    eprintln!("OpenTheremin Bridge GUI is available on Windows.");
+    eprintln!("OpenTheremin Bridge GUI is available on Windows, macOS, and Linux.");
     std::process::ExitCode::FAILURE
 }

@@ -86,7 +86,7 @@ def extract(path, destination, entries):
             raise RuntimeError(f"Incorrect extracted mode: {name}")
 
 
-def smoke_test(binary, version, gui=None):
+def smoke_test(binary, gui, version):
     env = os.environ.copy()
     if os.name == "nt":
         system_root = Path(os.environ["SystemRoot"])
@@ -117,22 +117,21 @@ def smoke_test(binary, version, gui=None):
             print(stdout)
         if stderr:
             print(stderr, file=sys.stderr)
-    if gui is not None:
-        for argument, expected in (
-            ("--version", f"{GUI_NAME} {version}"),
-            ("--smoke-window", "OpenTheremin Bridge GUI ready"),
-        ):
-            stdout, stderr = run([str(gui), argument], cwd=gui.parent, env=env)
-            if stdout != expected:
-                raise RuntimeError(f"Unexpected GUI {argument} output:\n{stdout}\n{stderr}")
-            print(f"Extracted GUI {argument} passed: {stdout}")
+    for argument, expected in (
+        ("--version", f"{GUI_NAME} {version}"),
+        ("--smoke-window", "OpenTheremin Bridge GUI ready"),
+    ):
+        stdout, stderr = run([str(gui), argument], cwd=gui.parent, env=env)
+        if stdout != expected:
+            raise RuntimeError(f"Unexpected GUI {argument} output:\n{stdout}\n{stderr}")
+        print(f"Extracted GUI {argument} passed: {stdout}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=TARGETS, required=True)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--gui-binary", type=Path, help="Windows GUI executable")
+    parser.add_argument("--gui-binary", type=Path, required=True, help="GUI executable")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--minimum-os", required=True)
@@ -144,8 +143,6 @@ def main():
     expected_platform, binary_name, extension = TARGETS[args.target]
     if sys.platform != expected_platform:
         parser.error(f"{args.target} requires a native {expected_platform} runner")
-    if (args.gui_binary is not None) != (expected_platform == "win32"):
-        parser.error("--gui-binary is required for Windows and accepted only for Windows")
     with (ROOT / "Cargo.toml").open("rb") as manifest:
         version = tomllib.load(manifest)["package"]["version"]
     if args.tag is not None and args.tag != f"v{version}":
@@ -155,16 +152,15 @@ def main():
         parser.error("--source-commit must match the full checked-out Git commit")
 
     binary = args.binary.read_bytes()
-    gui = args.gui_binary.read_bytes() if args.gui_binary is not None else None
+    gui = args.gui_binary.read_bytes()
     dependencies = args.dependencies.read_bytes()
-    if not binary or gui == b"" or not dependencies.strip():
+    if not binary or not gui or not dependencies.strip():
         parser.error("an executable or dependency report is empty")
     rustc, _ = run(["rustc", "-vV"])
     cargo, _ = run(["cargo", "--version"])
     ci_image = " ".join(
         filter(None, (os.environ.get("ImageOS"), os.environ.get("ImageVersion")))
     ) or "local"
-    gui_hash = f"GUI binary SHA-256: {sha256(gui)}\n" if gui is not None else ""
     build_info = (
         f"{NAME} {version}\n"
         f"Source commit: {args.source_commit}\n"
@@ -175,21 +171,20 @@ def main():
         f"Signing: {args.signing}\n"
         f"Release profile: cargo build --locked --release --all-features --target {args.target}\n"
         f"Binary SHA-256: {sha256(binary)}\n"
-        f"{gui_hash}"
+        f"GUI binary SHA-256: {sha256(gui)}\n"
         f"Cargo.lock SHA-256: {sha256((ROOT / 'Cargo.lock').read_bytes())}\n"
         f"Cargo: {cargo}\n"
         f"Rust compiler:\n{rustc}\n"
     ).encode("utf-8")
 
     stem = f"{NAME}-v{version}-{args.target}"
+    gui_name = f"{GUI_NAME}.exe" if expected_platform == "win32" else GUI_NAME
     entries = {
         f"{stem}/{binary_name}": (binary, 0o755),
+        f"{stem}/{gui_name}": (gui, 0o755),
         f"{stem}/BUILD-INFO.txt": (build_info, 0o644),
         f"{stem}/DEPENDENCIES.txt": (dependencies, 0o644),
     }
-    gui_name = f"{GUI_NAME}.exe"
-    if gui is not None:
-        entries[f"{stem}/{gui_name}"] = (gui, 0o755)
     for name in ("LICENSE", "README.md", "docs/releasing.md"):
         entries[f"{stem}/{name}"] = ((ROOT / name).read_bytes(), 0o644)
 
@@ -199,8 +194,7 @@ def main():
         write_archive(staged, entries)
         destination = scratch / "extracted archive"
         extract(staged, destination, entries)
-        extracted_gui = destination / stem / gui_name if gui is not None else None
-        smoke_test(destination / stem / binary_name, version, extracted_gui)
+        smoke_test(destination / stem / binary_name, destination / stem / gui_name, version)
         digest = sha256(staged.read_bytes())
         args.output_dir.mkdir(parents=True, exist_ok=True)
         published = args.output_dir / staged.name

@@ -12,15 +12,16 @@ than fixed groups of three bytes.
 
 ## Downloads
 
-The release workflow builds standalone executables for these targets.
-You can run them from the extracted archives without installing Rust, Cargo or
-Java. Each build uses the operating system's MIDI and serial services.
+The release workflow builds a desktop app and command-line tool for each
+target. Use the portable archive or install the desktop app with the native
+package. Both use the operating system's MIDI and serial services and run
+without installing Rust, Cargo, or Java.
 
-| Archive | Target and host requirements |
-| --- | --- |
-| Windows x64 ZIP | Includes the desktop GUI and a command-line executable in builds with GUI support. Both link the MSVC runtime statically. Use an existing WinMM destination such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html). |
-| macOS arm64 tar.gz | Apple Silicon. The deployment target is macOS 14.0 and the packaging runner is macOS 26. Use an existing CoreMIDI destination such as an IAC bus. |
-| Linux x86-64 tar.gz | Ubuntu 22.04 is the build and runtime baseline. The executable uses glibc, ALSA and libudev. Use an existing ALSA Sequencer destination. |
+| Platform | Portable | Installer | MIDI destination |
+| --- | --- | --- | --- |
+| Windows x64 | ZIP | Setup EXE | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
+| macOS Apple Silicon | tar.gz | DMG with a Finder app | CoreMIDI, for example an IAC bus |
+| Linux x86-64 | tar.gz | DEB | ALSA Sequencer |
 
 Check [GitHub Releases](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 for published archives, and the
@@ -59,25 +60,23 @@ A valid settings record in the Theremin EEPROM can change the channel and
 controller assignments. The bridge is intentionally one-way and cannot query
 that configuration, so these bytes are defaults rather than parser invariants.
 
-## Windows quick start
+## Desktop quick start
 
-### Desktop app
-
-1. Start loopMIDI and create a port such as `Theremin OUT`. Connect the
-   Theremin and close any app that already has its COM port open.
-2. Open `opentheremin-bridge-gui.exe` from the extracted Windows archive. Select
-   the Theremin's COM port and the MIDI destination. Use **Refresh ports** if
-   either device was added after opening the app.
+1. Start or enable your platform's MIDI destination and connect the Theremin.
+   Close any app that already owns the Theremin's serial port.
+2. Open **OpenTheremin Bridge** from the installed app menu, or run
+   `opentheremin-bridge-gui` from the extracted archive (with `.exe` on Windows).
+   Select the serial input and the MIDI destination. Use **Refresh ports** to
+   pick up a newly connected device.
 3. Select **Start bridge**. The desktop app runs at 31,250 baud and shows the
-   number of forwarded messages. In MIDI-OX or rekordbox, select the same
-   loopMIDI port as the MIDI input. Select **Stop bridge** before opening the
-   COM port in another app.
+   number of forwarded messages. In your MIDI receiver, select the destination
+   as its input. Select **Stop bridge** to release the serial port.
 
-The GUI runs from a single executable and uses the existing Windows serial
-driver and MIDI destination. Bridge v0.1.0 shipped the command-line tool.
-Download a newer Windows GUI build from Releases or the CI candidates above.
+Bridge v0.1.0 shipped the command-line tool. Use a newer release or the
+[CI candidate packages](https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml)
+for the desktop app. [Platform setup and system requirements](docs/releasing.md)
 
-### Command line
+## Windows command-line quick start
 
 1. Install and start loopMIDI, then create a port named `Theremin OUT`.
 2. Close Arduino Serial Monitor and the old Java converter. Only one program can
@@ -180,9 +179,9 @@ each archive and uploads the packages for review. See
 [testing](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md)
 for the hardware smoke procedure.
 
-On Windows, `cargo build --locked --release --features windows-gui` builds
-both standalone executables. The desktop executable is
-`target/release/opentheremin-bridge-gui.exe`.
+`cargo build --locked --release --features gui` builds both executables for
+your host. The desktop executable is `target/release/opentheremin-bridge-gui`
+(with `.exe` on Windows).
 
 ## Design and roadmap
 

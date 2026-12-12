@@ -17,7 +17,7 @@ jobs:
   package:
     name: Package (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -25,23 +25,27 @@ jobs:
           - runner: windows-2025
             target: x86_64-pc-windows-msvc
             executable: opentheremin-bridge.exe
+            gui: opentheremin-bridge-gui.exe
             minimum_os: Windows 11 x64 target (CI runs Windows Server 2025)
             signing: Unsigned (no Authenticode signature)
           - runner: macos-26
             target: aarch64-apple-darwin
             executable: opentheremin-bridge
+            gui: opentheremin-bridge-gui
             minimum_os: macOS 14.0 arm64 deployment target (CI runs macOS 26)
             signing: Ad-hoc signature, no Developer ID signature or notarization
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             executable: opentheremin-bridge
-            minimum_os: Ubuntu 22.04 x86_64 (glibc 2.35) with ALSA and libudev
+            gui: opentheremin-bridge-gui
+            minimum_os: Ubuntu 22.04 x86_64 (glibc 2.35) with ALSA, libudev and system graphics libraries
             signing: Unsigned
     env:
       CARGO_TERM_COLOR: always
       MACOSX_DEPLOYMENT_TARGET: '14.0'
       TARGET: ${{ matrix.target }}
       EXECUTABLE: ${{ matrix.executable }}
+      GUI_EXECUTABLE: ${{ matrix.gui }}
       MINIMUM_OS: ${{ matrix.minimum_os }}
       SIGNING: ${{ matrix.signing }}
     steps:
@@ -53,7 +57,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes binutils libasound2-dev libudev-dev pkg-config
+          sudo apt-get install --yes binutils libasound2-dev libudev-dev pkg-config \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev \
+            xvfb xauth libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 desktop-file-utils
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -62,6 +68,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+
+      - name: Read package version
+        shell: bash
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          printf 'BRIDGE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
 
       - name: Run tests for release target
         shell: bash
@@ -78,7 +90,7 @@ jobs:
           $binary = "target/$env:TARGET/release/$env:EXECUTABLE"
           ./scripts/verify-windows-static-crt.ps1 -Binary $binary 6>&1 |
             Tee-Object -FilePath dependencies.txt
-          $gui = "target/$env:TARGET/release/opentheremin-bridge-gui.exe"
+          $gui = "target/$env:TARGET/release/$env:GUI_EXECUTABLE"
           ./scripts/verify-windows-static-crt.ps1 -Binary $gui 6>&1 |
             Tee-Object -FilePath dependencies.txt -Append
 
@@ -88,6 +100,8 @@ jobs:
         run: |
           bash scripts/verify-posix-release.sh "$TARGET" "target/$TARGET/release/$EXECUTABLE" |
             tee dependencies.txt
+          bash scripts/verify-posix-release.sh "$TARGET" "target/$TARGET/release/$GUI_EXECUTABLE" --gui |
+            tee -a dependencies.txt
 
       - name: Package and smoke-test the extracted executables
         shell: bash
@@ -99,18 +113,35 @@ jobs:
           if [[ "$REF_TYPE" == tag ]]; then
             tag_args=(--tag "$REF_NAME")
           fi
-          gui_args=()
-          if [[ "$TARGET" == x86_64-pc-windows-msvc ]]; then
-            gui_args=(--gui-binary "target/$TARGET/release/opentheremin-bridge-gui.exe")
+          smoke_prefix=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            smoke_prefix=(env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a)
           fi
-          python scripts/package-release.py \
+          "${smoke_prefix[@]}" python scripts/package-release.py \
             --target "$TARGET" \
             --binary "target/$TARGET/release/$EXECUTABLE" \
+            --gui-binary "target/$TARGET/release/$GUI_EXECUTABLE" \
             --output-dir dist \
             --source-commit "$(git rev-parse HEAD)" \
             --minimum-os "$MINIMUM_OS" \
             --signing "$SIGNING" \
-            --dependencies dependencies.txt "${tag_args[@]}" "${gui_args[@]}"
+            --dependencies dependencies.txt "${tag_args[@]}"
+
+      - name: Build and smoke-test the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/installers/windows.ps1 -BinaryDir "target/$env:TARGET/release" -Version $env:BRIDGE_VERSION -OutputDir dist -SmokeTest
+
+      - name: Build and smoke-test the macOS disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash scripts/installers/macos.sh "target/$TARGET/release" "$BRIDGE_VERSION" dist
+
+      - name: Build and smoke-test the Linux desktop package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/installers/linux.sh "target/$TARGET/release" "$BRIDGE_VERSION" dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -143,18 +174,23 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           base="opentheremin-bridge-$RELEASE_TAG"
-          archives=(
+          version="${RELEASE_TAG#v}"
+          deb_version="${version/-/\~}"
+          packages=(
             "$base-x86_64-pc-windows-msvc.zip"
             "$base-aarch64-apple-darwin.tar.gz"
             "$base-x86_64-unknown-linux-gnu.tar.gz"
+            "$base-x86_64-pc-windows-msvc-setup.exe"
+            "$base-aarch64-apple-darwin.dmg"
+            "opentheremin-bridge_${deb_version}_amd64.deb"
           )
-          for archive in "${archives[@]}"; do
-            sha256sum --strict --check "$archive.sha256"
+          for package in "${packages[@]}"; do
+            sha256sum --strict --check "$package.sha256"
           done
-          sha256sum "${archives[@]}" > SHA256SUMS
+          sha256sum "${packages[@]}" > SHA256SUMS
           flags=(--draft --verify-tag --title "OpenTheremin Bridge $RELEASE_TAG")
           if [[ "$RELEASE_TAG" == *-* ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "$RELEASE_TAG" "${archives[@]}" SHA256SUMS "${flags[@]}" \
-            --notes "The Windows x64, macOS Apple Silicon and Linux x86_64 archives passed CI. The Windows archive includes the standalone GUI and CLI. Review the build metadata, platform prerequisites and clean-host hardware results before publishing."
+          gh release create "$RELEASE_TAG" "${packages[@]}" SHA256SUMS "${flags[@]}" \
+            --notes "Portable GUI and CLI archives and native install packages passed CI for Windows x64, macOS Apple Silicon and Linux x86_64. Review the build metadata, operating system prerequisites and live hardware evidence before publication."
