@@ -124,7 +124,9 @@ separately, use `aconnect -o` from the optional `alsa-utils` package.
 2. For a release, use a `v<version>` tag that matches the Cargo package version
    exactly, including a SemVer prerelease suffix if present. Pushing the tag
    builds the archives and installers and stages them in a GitHub draft with
-   `SHA256SUMS`. Review the draft and its checksums before publication.
+   `SHA256SUMS`. CI compares the uploaded asset names and GitHub-reported
+   SHA-256 digests with the tested packages and manifest. Review the draft
+   before publication.
 3. Record clean-host launch evidence and a real 31,250-baud serial-to-MIDI
    run for each platform and archive hash before describing that build as
    stable. List any unverified platform or OS version in the release notes.
@@ -133,7 +135,9 @@ separately, use `aconnect -o` from the optional `alsa-utils` package.
 
 CI inspects dependencies, runs CLI startup and discovery checks, and opens and
 closes the GUI on each packaging platform. `BUILD-INFO.txt` records both executable
-hashes. Test desktop interactions, real serial input, MIDI
+hashes. The Ubuntu packaging job also installs the DEB through APT, launches
+the installed GUI, and checks that purging removes the launcher and binaries.
+Test desktop interactions, real serial input, MIDI
 routing and clean desktop installation separately. Build metadata records the
 tagged commit and toolchain. The locked dependency graph makes the build
 repeatable, while different runner images or toolchain versions can produce

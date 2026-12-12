@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 3 || "$(uname -s)" != Linux || "$(dpkg --print-architecture)" != amd64 ]]; then
-  echo 'Usage on Debian/Ubuntu amd64: linux.sh BINARY_DIR VERSION OUTPUT_DIR' >&2
+if [[ $# -lt 3 || $# -gt 4 || "$(uname -s)" != Linux || "$(dpkg --print-architecture)" != amd64 ||
+  ( $# == 4 && ${4:-} != --smoke-install ) ]]; then
+  echo 'Usage on Debian/Ubuntu amd64: linux.sh BINARY_DIR VERSION OUTPUT_DIR [--smoke-install]' >&2
+  exit 2
+fi
+smoke=${4:-}
+if [[ "$smoke" == --smoke-install && ${GITHUB_ACTIONS:-} != true ]]; then
+  echo 'The install smoke test requires a disposable GitHub Actions runner.' >&2
   exit 2
 fi
 binary_dir="$(cd "$1" && pwd)"
@@ -13,8 +19,19 @@ mkdir -p "$3"
 output="$(cd "$3" && pwd)"
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 name="opentheremin-bridge_${version}_amd64.deb"
+package=opentheremin-bridge
+desktop_file=share/applications/io.github.fantuz.OpenThereminBridge.desktop
 scratch="$(mktemp -d)"
-trap 'rm -rf -- "$scratch"' EXIT
+purge_on_exit=false
+cleanup() {
+  local status=$?
+  if [[ "$purge_on_exit" == true ]] && dpkg-query -W "$package" >/dev/null 2>&1; then
+    sudo apt-get purge -y "$package" || status=1
+  fi
+  rm -rf -- "$scratch" || status=1
+  exit "$status"
+}
+trap cleanup EXIT
 root="$scratch/root"
 mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/share/applications" \
   "$root/usr/share/doc/opentheremin-bridge"
@@ -37,7 +54,7 @@ Description: USB serial to MIDI bridge for OpenTheremin
  Forwards OpenTheremin V4 USB serial MIDI to an ALSA Sequencer
  destination. Includes a desktop app and a command-line interface.
 EOF
-cat > "$root/usr/share/applications/io.github.fantuz.OpenThereminBridge.desktop" <<'EOF'
+cat > "$root/usr/$desktop_file" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=OpenTheremin Bridge
@@ -51,13 +68,55 @@ dpkg-deb --root-owner-group --build "$root" "$output/$name"
 [[ "$(dpkg-deb --field "$output/$name" Architecture)" == amd64 ]]
 [[ "$(dpkg-deb --field "$output/$name" Version)" == "$deb_version" ]]
 dpkg-deb --extract "$output/$name" "$scratch/extracted"
-prefix="$scratch/extracted/usr"
-cmp "$binary_dir/opentheremin-bridge" "$prefix/bin/opentheremin-bridge"
-cmp "$binary_dir/opentheremin-bridge-gui" "$prefix/bin/opentheremin-bridge-gui"
-desktop-file-validate "$prefix/share/applications/io.github.fantuz.OpenThereminBridge.desktop"
-[[ "$(timeout 10 "$prefix/bin/opentheremin-bridge" --version)" == "opentheremin-bridge $version" ]]
-[[ "$(env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a \
-  timeout 20 "$prefix/bin/opentheremin-bridge-gui" --smoke-window)" == 'OpenTheremin Bridge GUI ready' ]]
+verify_payload() {
+  local prefix=$1
+  cmp "$binary_dir/opentheremin-bridge" "$prefix/bin/opentheremin-bridge"
+  cmp "$binary_dir/opentheremin-bridge-gui" "$prefix/bin/opentheremin-bridge-gui"
+  desktop-file-validate "$prefix/$desktop_file"
+  grep -Fx 'Exec=opentheremin-bridge-gui' "$prefix/$desktop_file" >/dev/null
+  grep -Fx 'TryExec=opentheremin-bridge-gui' "$prefix/$desktop_file" >/dev/null
+  [[ "$(timeout 10 "$prefix/bin/opentheremin-bridge" --version)" == "opentheremin-bridge $version" ]]
+  [[ "$(env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a \
+    timeout 20 "$prefix/bin/opentheremin-bridge-gui" --smoke-window)" == 'OpenTheremin Bridge GUI ready' ]]
+}
+verify_payload "$scratch/extracted/usr"
+
+if [[ "$smoke" == --smoke-install ]]; then
+  installed_files=(/usr/bin/opentheremin-bridge /usr/bin/opentheremin-bridge-gui "/usr/$desktop_file")
+  if dpkg-query -W "$package" >/dev/null 2>&1; then
+    echo "The smoke test requires a runner without an existing $package package." >&2
+    exit 1
+  fi
+  for file in "${installed_files[@]}"; do
+    if [[ -e "$file" || -L "$file" ]]; then
+      echo "The smoke test would overwrite an existing file: $file" >&2
+      exit 1
+    fi
+  done
+
+  purge_on_exit=true
+  sudo apt-get install -y --no-install-recommends "$output/$name"
+  [[ "$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package")" == "installed $deb_version" ]]
+  registered_files="$(dpkg-query --listfiles "$package")"
+  for file in "${installed_files[@]}"; do
+    grep -Fx "$file" <<< "$registered_files" >/dev/null
+  done
+  verify_payload /usr
+
+  sudo apt-get purge -y "$package"
+  if dpkg-query -W "$package" >/dev/null 2>&1; then
+    echo "The package is still registered after purge: $package" >&2
+    exit 1
+  fi
+  for file in "${installed_files[@]}"; do
+    if [[ -e "$file" || -L "$file" ]]; then
+      echo "The purge left a package file: $file" >&2
+      exit 1
+    fi
+  done
+  purge_on_exit=false
+  printf 'Debian APT install, installed window and purge passed: %s\n' "$output/$name"
+fi
 
 (cd "$output" && sha256sum "$name" > "$name.sha256")
 printf 'Debian package payload and window smoke passed: %s\n' "$output/$name"
