@@ -92,6 +92,10 @@ archive expects the system dynamic loader, ALSA, libudev, and a desktop with
 Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
+```sh
+sudo apt install ./opentheremin-bridge_0.2.0_amd64.deb
+```
+
 Open a receiving ALSA Sequencer app or MIDI destination before starting the
 bridge. The system must provide ALSA Sequencer access, normally through
 `/dev/snd/seq`. If the serial port reports permission denied, check its device
@@ -119,7 +123,7 @@ separately, use `aconnect -o` from the optional `alsa-utils` package.
    dependencies and the three target toolchains.
 2. For a release, use a `v<version>` tag that matches the Cargo package version
    exactly, including a SemVer prerelease suffix if present. Pushing the tag
-   builds the three archives and native installation packages and stages them in a GitHub draft with
+   builds the archives and installers and stages them in a GitHub draft with
    `SHA256SUMS`. Review the draft and its checksums before publication.
 3. Record clean-host launch evidence and a real 31,250-baud serial-to-MIDI
    run for each platform and archive hash before describing that build as

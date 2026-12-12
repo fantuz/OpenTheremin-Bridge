@@ -12,7 +12,7 @@ dpkg --validate-version "$deb_version"
 mkdir -p "$3"
 output="$(cd "$3" && pwd)"
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-name="opentheremin-bridge_${deb_version}_amd64.deb"
+name="opentheremin-bridge_${version}_amd64.deb"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 root="$scratch/root"
@@ -30,7 +30,7 @@ Architecture: amd64
 Section: sound
 Priority: optional
 Maintainer: OpenTheremin Bridge contributors <fantuz@users.noreply.github.com>
-Depends: libc6 (>= 2.35), libgcc-s1, libasound2 | libasound2t64, libudev1, libegl1, libgl1, libwayland-client0, libx11-6, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrandr2
+Depends: libc6 (>= 2.35), libgcc-s1, libasound2 | libasound2t64, libudev1, libegl1, libgl1, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrandr2
 Recommends: libgl1-mesa-dri
 Homepage: https://github.com/fantuz/OpenTheremin-Bridge
 Description: USB serial to MIDI bridge for OpenTheremin

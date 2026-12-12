@@ -64,7 +64,7 @@ verify_linux() {
   while IFS= read -r library; do
     case "$library" in
       libasound.so.2|libudev.so.1|libc.so.6|libgcc_s.so.1|libm.so.6|libdl.so.2|libpthread.so.0|librt.so.1|ld-linux-x86-64.so.2) ;;
-      libGL.so.1|libGLX.so.0|libEGL.so.1|libOpenGL.so.0|libX11.so.6|libX11-xcb.so.1|libxcb.so.1|libxkbcommon.so.0|libxkbcommon-x11.so.0|libwayland-client.so.0|libXcursor.so.1|libXi.so.6|libXrandr.so.2)
+      libGL.so.1|libGLX.so.0|libEGL.so.1|libOpenGL.so.0|libX11.so.6|libX11-xcb.so.1|libxcb.so.1|libxkbcommon.so.0|libxkbcommon-x11.so.0|libwayland-client.so.0|libwayland-cursor.so.0|libwayland-egl.so.1|libXcursor.so.1|libXi.so.6|libXrandr.so.2)
         [[ "$mode" == --gui ]] || fail "unexpected CLI desktop dependency: $library"
         ;;
       *) fail "unexpected direct ELF dependency: $library" ;;

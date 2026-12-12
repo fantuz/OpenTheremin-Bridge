@@ -59,7 +59,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes binutils libasound2-dev libudev-dev pkg-config \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev \
-            xvfb xauth libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 desktop-file-utils
+            xvfb xauth libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 desktop-file-utils
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -175,14 +175,13 @@ jobs:
         run: |
           base="opentheremin-bridge-$RELEASE_TAG"
           version="${RELEASE_TAG#v}"
-          deb_version="${version/-/\~}"
           packages=(
             "$base-x86_64-pc-windows-msvc.zip"
             "$base-aarch64-apple-darwin.tar.gz"
             "$base-x86_64-unknown-linux-gnu.tar.gz"
             "$base-x86_64-pc-windows-msvc-setup.exe"
             "$base-aarch64-apple-darwin.dmg"
-            "opentheremin-bridge_${deb_version}_amd64.deb"
+            "opentheremin-bridge_${version}_amd64.deb"
           )
           for package in "${packages[@]}"; do
             sha256sum --strict --check "$package.sha256"
