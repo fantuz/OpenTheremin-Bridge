@@ -1,16 +1,17 @@
+use std::collections::VecDeque;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, channel, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use opentheremin_bridge::ports::{midi_output_names, serial_ports};
 use opentheremin_bridge::runtime::{
-    BridgeConfig, BridgeEvent, BridgeStats, DtrMode, MessageProfile, MonitorMode,
-    run_bridge_with_events,
+    BridgeConfig, BridgeEvent, BridgeStats, DtrMode, MessageProfile, MonitorMode, describe_message,
+    hex_bytes, run_bridge_with_events,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,8 @@ pub(super) const RUN_COMMAND: &str = "--internal-forward";
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(6);
 const STOP_TIMEOUT: Duration = Duration::from_millis(750);
+const MONITOR_QUEUE: usize = 120;
+const HEX_PREVIEW_BYTES: usize = 32;
 const CONNECTION_TIMEOUT_MESSAGE: &str =
     "Connecting timed out. Check the MIDI output and serial port.";
 
@@ -36,12 +39,14 @@ pub(super) enum Event {
         output_errors: u64,
     },
     Status(String),
+    Monitor(String),
     Finished,
 }
 
 pub(super) struct Worker {
     child: Child,
     events: Receiver<Event>,
+    monitor_lines: Arc<Mutex<VecDeque<String>>>,
     deadline: Option<(Instant, &'static str)>,
     serial: Vec<(String, bool)>,
     discovering: bool,
@@ -54,8 +59,13 @@ impl Worker {
         Self::spawn(&[DISCOVER_COMMAND], true)
     }
 
-    pub(super) fn start(serial: &str, midi: &str) -> Result<Self> {
-        Self::spawn(&[RUN_COMMAND, serial, midi], false)
+    pub(super) fn start(serial: &str, midi: &str, mode: MonitorMode) -> Result<Self> {
+        let mode = match mode {
+            MonitorMode::Off => "off",
+            MonitorMode::Decoded => "decoded",
+            MonitorMode::Hex => "hex",
+        };
+        Self::spawn(&[RUN_COMMAND, serial, midi, mode], false)
     }
 
     fn spawn(arguments: &[&str], discovering: bool) -> Result<Self> {
@@ -80,14 +90,26 @@ impl Worker {
             .take()
             .expect("stdout was configured as a pipe");
         let (send, events) = channel();
+        let monitor_lines = Arc::new(Mutex::new(VecDeque::with_capacity(MONITOR_QUEUE)));
+        let incoming_lines = Arc::clone(&monitor_lines);
         let reader = thread::Builder::new()
             .name("bridge-events".into())
             .spawn(move || {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    if let Ok(event) = serde_json::from_str(&line) {
-                        if send.send(event).is_err() {
-                            break;
+                    match serde_json::from_str(&line) {
+                        Ok(Event::Monitor(line)) => {
+                            let mut pending = incoming_lines.lock().expect("monitor buffer lock");
+                            if pending.len() == MONITOR_QUEUE {
+                                pending.pop_front();
+                            }
+                            pending.push_back(line);
                         }
+                        Ok(event) => {
+                            if send.send(event).is_err() {
+                                break;
+                            }
+                        }
+                        Err(_) => {}
                     }
                 }
             });
@@ -106,6 +128,7 @@ impl Worker {
         Ok(Self {
             child,
             events,
+            monitor_lines,
             deadline: Some((Instant::now() + timeout, message)),
             serial: Vec::new(),
             discovering,
@@ -140,6 +163,10 @@ impl Worker {
                 Err(TryRecvError::Disconnected) => break true,
             }
         };
+        {
+            let mut pending = self.monitor_lines.lock().expect("monitor buffer lock");
+            updates.extend(pending.drain(..).map(Event::Monitor));
+        }
 
         if stream_closed {
             match self.child.try_wait() {
@@ -247,7 +274,50 @@ fn stats_event(stats: BridgeStats) -> Event {
     }
 }
 
-pub(super) fn run_forwarding(serial: &str, midi: &str) -> Result<()> {
+fn monitor_line(event: &BridgeEvent<'_>) -> Option<String> {
+    match event {
+        BridgeEvent::SerialBytes { elapsed, bytes } => {
+            let limit = bytes.len().min(HEX_PREVIEW_BYTES);
+            let mut line = format!(
+                "{:>9.3} ms  {}",
+                elapsed.as_secs_f64() * 1_000.0,
+                hex_bytes(&bytes[..limit])
+            );
+            if limit < bytes.len() {
+                use std::fmt::Write as _;
+                let _ = write!(line, "  … (+{} bytes)", bytes.len() - limit);
+            }
+            Some(line)
+        }
+        BridgeEvent::MidiMessage {
+            elapsed,
+            message,
+            allowed,
+        } => {
+            let description =
+                if matches!(message, opentheremin_bridge::parser::MidiMessage::SysEx(_)) {
+                    format!("F0 … F7  System Exclusive ({} bytes)", message.len())
+                } else {
+                    describe_message(message)
+                };
+            let prefix = if *allowed { "" } else { "Filtered   " };
+            Some(format!(
+                "{:>9.3} ms  {prefix}{description}",
+                elapsed.as_secs_f64() * 1_000.0
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn enqueue_monitor(events: &SyncSender<String>, event: &BridgeEvent<'_>) {
+    if let Some(line) = monitor_line(event) {
+        // Drop display lines rather than hold up forwarding for a slow consumer.
+        let _ = events.try_send(line);
+    }
+}
+
+pub(super) fn run_forwarding(serial: &str, midi: &str, monitor: MonitorMode) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let stop_on_close = Arc::clone(&stop);
     // The parent's pipe closes on Stop and if the GUI process exits.
@@ -264,13 +334,29 @@ pub(super) fn run_forwarding(serial: &str, midi: &str) -> Result<()> {
         midi_output_selector: midi.into(),
         baud: 31_250,
         dtr: DtrMode::Assert,
-        monitor: MonitorMode::Off,
+        monitor,
         profile: MessageProfile::OpenTheremin,
         read_timeout: Duration::from_millis(100),
         startup_grace: Duration::from_millis(1500),
         stats_interval: Duration::from_millis(300),
         reconnect: true,
         max_sysex_len: 65_536,
+    };
+    let monitor_writer = if monitor == MonitorMode::Off {
+        None
+    } else {
+        let (send, receive) = sync_channel(MONITOR_QUEUE);
+        let thread = thread::Builder::new()
+            .name("bridge-monitor".into())
+            .spawn(move || {
+                for line in receive {
+                    if emit(&Event::Monitor(line)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .context("Could not start the monitor display")?;
+        Some((send, thread))
     };
     let stats = run_bridge_with_events(&config, &stop, |event| {
         let update = match event {
@@ -281,10 +367,63 @@ pub(super) fn run_forwarding(serial: &str, midi: &str) -> Result<()> {
                 delay.as_secs_f64()
             )),
             BridgeEvent::Stats(stats) => stats_event(stats),
+            BridgeEvent::SerialBytes { .. } | BridgeEvent::MidiMessage { .. } => {
+                if let Some((events, _)) = &monitor_writer {
+                    enqueue_monitor(events, &event);
+                }
+                return;
+            }
         };
         if emit(&update).is_err() {
             stop.store(true, Ordering::Relaxed);
         }
-    })?;
-    emit(&stats_event(stats))
+    });
+    if let Some((events, thread)) = monitor_writer {
+        drop(events);
+        let _ = thread.join();
+    }
+    emit(&stats_event(stats?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opentheremin_bridge::parser::MidiParser;
+
+    #[test]
+    fn monitor_formats_raw_and_decoded_midi() {
+        let bytes = [0xB1, 0x07, 0x40];
+        let elapsed = Duration::from_millis(2);
+        let raw = BridgeEvent::SerialBytes {
+            elapsed,
+            bytes: &bytes,
+        };
+        assert_eq!(monitor_line(&raw).unwrap(), "    2.000 ms  B1 07 40");
+        let messages = MidiParser::default().feed_slice(&bytes);
+        let decoded = BridgeEvent::MidiMessage {
+            elapsed,
+            message: &messages[0],
+            allowed: true,
+        };
+        let line = monitor_line(&decoded).unwrap();
+        assert!(line.contains("B1 07 40"));
+        assert!(line.contains("Control Change ch2 cc=7 value=64"));
+        assert!(monitor_line(&BridgeEvent::Stats(BridgeStats::default())).is_none());
+    }
+
+    #[test]
+    fn long_previews_and_full_display_queue_stay_bounded() {
+        let bytes = [0xB1; 256];
+        let raw = BridgeEvent::SerialBytes {
+            elapsed: Duration::ZERO,
+            bytes: &bytes,
+        };
+        let (sender, receiver) = sync_channel(1);
+        enqueue_monitor(&sender, &raw);
+        enqueue_monitor(&sender, &raw);
+        let line = receiver.try_recv().unwrap();
+        assert!(line.ends_with("(+224 bytes)"));
+        assert!(line.len() < 150);
+        assert!(receiver.try_recv().is_err());
+    }
 }

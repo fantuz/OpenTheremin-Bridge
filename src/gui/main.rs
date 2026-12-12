@@ -13,6 +13,8 @@ fn main() -> std::process::ExitCode {
     use std::ffi::OsStr;
     use std::process::ExitCode;
 
+    use opentheremin_bridge::runtime::MonitorMode;
+
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     let result = match args.first().map(std::ffi::OsString::as_os_str) {
         None => {
@@ -35,10 +37,18 @@ fn main() -> std::process::ExitCode {
         Some(flag) if flag == OsStr::new(worker::DISCOVER_COMMAND) && args.len() == 1 => {
             worker::discover_ports()
         }
-        Some(flag) if flag == OsStr::new(worker::RUN_COMMAND) && args.len() == 3 => {
-            match (args[1].to_str(), args[2].to_str()) {
-                (Some(serial), Some(midi)) => worker::run_forwarding(serial, midi),
-                _ => Err(anyhow::anyhow!("port names must be valid Unicode")),
+        Some(flag) if flag == OsStr::new(worker::RUN_COMMAND) && args.len() == 4 => {
+            let mode = match args[3].to_str() {
+                Some("off") => Some(MonitorMode::Off),
+                Some("decoded") => Some(MonitorMode::Decoded),
+                Some("hex") => Some(MonitorMode::Hex),
+                _ => None,
+            };
+            match (args[1].to_str(), args[2].to_str(), mode) {
+                (Some(serial), Some(midi), Some(mode)) => {
+                    worker::run_forwarding(serial, midi, mode)
+                }
+                _ => Err(anyhow::anyhow!("invalid port name or monitor mode")),
             }
         }
         _ => Err(anyhow::anyhow!("invalid arguments")),
