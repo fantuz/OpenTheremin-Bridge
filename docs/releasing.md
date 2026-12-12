@@ -93,7 +93,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.2.0_amd64.deb
+sudo apt install ./opentheremin-bridge_0.2.0-rc.1_amd64.deb
 ```
 
 Open a receiving ALSA Sequencer app or MIDI destination before starting the
