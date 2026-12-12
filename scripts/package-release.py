@@ -18,6 +18,7 @@ import zipfile
 
 
 NAME = "opentheremin-bridge"
+GUI_NAME = f"{NAME}-gui"
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
     "x86_64-pc-windows-msvc": ("win32", f"{NAME}.exe", ".zip"),
@@ -85,7 +86,7 @@ def extract(path, destination, entries):
             raise RuntimeError(f"Incorrect extracted mode: {name}")
 
 
-def smoke_test(binary, version):
+def smoke_test(binary, gui, version):
     env = os.environ.copy()
     if os.name == "nt":
         system_root = Path(os.environ["SystemRoot"])
@@ -116,12 +117,21 @@ def smoke_test(binary, version):
             print(stdout)
         if stderr:
             print(stderr, file=sys.stderr)
+    for argument, expected in (
+        ("--version", f"{GUI_NAME} {version}"),
+        ("--smoke-window", "OpenTheremin Bridge GUI ready"),
+    ):
+        stdout, stderr = run([str(gui), argument], cwd=gui.parent, env=env)
+        if stdout != expected:
+            raise RuntimeError(f"Unexpected GUI {argument} output:\n{stdout}\n{stderr}")
+        print(f"Extracted GUI {argument} passed: {stdout}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=TARGETS, required=True)
     parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--gui-binary", type=Path, required=True, help="GUI executable")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--minimum-os", required=True)
@@ -142,9 +152,10 @@ def main():
         parser.error("--source-commit must match the full checked-out Git commit")
 
     binary = args.binary.read_bytes()
+    gui = args.gui_binary.read_bytes()
     dependencies = args.dependencies.read_bytes()
-    if not binary or not dependencies.strip():
-        parser.error("binary or dependency report is empty")
+    if not binary or not gui or not dependencies.strip():
+        parser.error("an executable or dependency report is empty")
     rustc, _ = run(["rustc", "-vV"])
     cargo, _ = run(["cargo", "--version"])
     ci_image = " ".join(
@@ -160,14 +171,17 @@ def main():
         f"Signing: {args.signing}\n"
         f"Release profile: cargo build --locked --release --all-features --target {args.target}\n"
         f"Binary SHA-256: {sha256(binary)}\n"
+        f"GUI binary SHA-256: {sha256(gui)}\n"
         f"Cargo.lock SHA-256: {sha256((ROOT / 'Cargo.lock').read_bytes())}\n"
         f"Cargo: {cargo}\n"
         f"Rust compiler:\n{rustc}\n"
     ).encode("utf-8")
 
     stem = f"{NAME}-v{version}-{args.target}"
+    gui_name = f"{GUI_NAME}.exe" if expected_platform == "win32" else GUI_NAME
     entries = {
         f"{stem}/{binary_name}": (binary, 0o755),
+        f"{stem}/{gui_name}": (gui, 0o755),
         f"{stem}/BUILD-INFO.txt": (build_info, 0o644),
         f"{stem}/DEPENDENCIES.txt": (dependencies, 0o644),
     }
@@ -180,7 +194,7 @@ def main():
         write_archive(staged, entries)
         destination = scratch / "extracted archive"
         extract(staged, destination, entries)
-        smoke_test(destination / stem / binary_name, version)
+        smoke_test(destination / stem / binary_name, destination / stem / gui_name, version)
         digest = sha256(staged.read_bytes())
         args.output_dir.mkdir(parents=True, exist_ok=True)
         published = args.output_dir / staged.name

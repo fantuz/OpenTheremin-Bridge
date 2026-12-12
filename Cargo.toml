@@ -1,14 +1,23 @@
 [package]
 name = "opentheremin-bridge"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A robust serial-to-MIDI bridge for OpenTheremin V4"
 license = "MIT"
 repository = "https://github.com/fantuz/OpenTheremin-Bridge"
 readme = "README.md"
+default-run = "opentheremin-bridge"
 keywords = ["midi", "serial", "theremin", "arduino"]
 categories = ["command-line-utilities", "multimedia::audio"]
+
+[features]
+gui = ["dep:eframe", "dep:native-windows-gui", "dep:serde", "dep:serde_json"]
+
+[[bin]]
+name = "opentheremin-bridge-gui"
+path = "src/gui/main.rs"
+required-features = ["gui"]
 
 [dependencies]
 anyhow = "1.0"
@@ -16,6 +25,14 @@ clap = { version = "4.5", features = ["derive"] }
 ctrlc = "3.4"
 midir = "0.11"
 serialport = "4.8"
+serde = { version = "1.0", features = ["derive"], optional = true }
+serde_json = { version = "1.0", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+native-windows-gui = { version = "1.0.13", default-features = false, features = ["animation-timer", "combobox"], optional = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"], optional = true }
 
 [dev-dependencies]
 proptest = "1.7"
