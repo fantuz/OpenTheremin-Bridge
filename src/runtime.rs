@@ -10,7 +10,7 @@ use midir::{MidiOutput, MidiOutputConnection};
 use serialport::{DataBits, FlowControl, Parity, StopBits};
 
 use crate::parser::{MidiMessage, MidiParser, ParserStats};
-use crate::ports::{resolve_serial, select_name};
+use crate::ports::{resolve_serial, select_name, serial_ports};
 
 const MIDI_CLIENT_NAME: &str = "OpenTheremin Bridge";
 const MIDI_CONNECTION_NAME: &str = "OpenTheremin serial input";
@@ -140,6 +140,60 @@ impl BridgeStats {
 ///
 /// Returns the current connection error when reconnect is disabled.
 pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStats> {
+    run_bridge_reporting(config, stop, PortMatch::Selector, |event| match event {
+        BridgeEvent::Connecting => {}
+        BridgeEvent::Connected { serial, midi } => eprintln!(
+            "connected: {serial} at {} baud (DTR {}) -> MIDI output {midi:?}",
+            config.baud,
+            config.dtr.label()
+        ),
+        BridgeEvent::Retrying { error, delay } => eprintln!(
+            "bridge disconnected: {error:#}; retrying in {:.2}s",
+            delay.as_secs_f64()
+        ),
+        BridgeEvent::Stats(stats) => eprintln!("stats: {}", stats.summary()),
+    })
+}
+
+/// Connection state and periodic forwarding counts from the bridge runtime.
+pub enum BridgeEvent<'a> {
+    Connecting,
+    Connected {
+        serial: &'a str,
+        midi: &'a str,
+    },
+    Retrying {
+        error: &'a anyhow::Error,
+        delay: Duration,
+    },
+    Stats(BridgeStats),
+}
+
+/// Runs the bridge using exact port names and sends updates to `report`.
+///
+/// # Errors
+///
+/// Returns an error for an invalid configuration or a non-recoverable connection failure.
+pub fn run_bridge_with_events(
+    config: &BridgeConfig,
+    stop: &AtomicBool,
+    report: impl FnMut(BridgeEvent<'_>),
+) -> Result<BridgeStats> {
+    run_bridge_reporting(config, stop, PortMatch::Exact, report)
+}
+
+#[derive(Clone, Copy)]
+enum PortMatch {
+    Selector,
+    Exact,
+}
+
+fn run_bridge_reporting(
+    config: &BridgeConfig,
+    stop: &AtomicBool,
+    port_match: PortMatch,
+    mut report: impl FnMut(BridgeEvent<'_>),
+) -> Result<BridgeStats> {
     validate_config(config)?;
 
     let mut stats = BridgeStats::default();
@@ -147,18 +201,26 @@ pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStat
 
     while !stop.load(Ordering::Relaxed) {
         stats.sessions = stats.sessions.saturating_add(1);
+        report(BridgeEvent::Connecting);
         let mut connected = false;
-        match run_session(config, stop, &mut stats, &mut connected) {
+        match run_session(
+            config,
+            stop,
+            &mut stats,
+            &mut connected,
+            port_match,
+            &mut report,
+        ) {
             Ok(()) => break,
             Err(error) if config.reconnect && !stop.load(Ordering::Relaxed) => {
                 if connected {
                     reconnect_delay = INITIAL_RECONNECT_DELAY;
                 }
                 stats.reconnects = stats.reconnects.saturating_add(1);
-                eprintln!(
-                    "bridge disconnected: {error:#}; retrying in {:.2}s",
-                    reconnect_delay.as_secs_f64()
-                );
+                report(BridgeEvent::Retrying {
+                    error: &error,
+                    delay: reconnect_delay,
+                });
                 sleep_interruptibly(reconnect_delay, stop);
                 reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
             }
@@ -187,19 +249,29 @@ fn run_session(
     stop: &AtomicBool,
     stats: &mut BridgeStats,
     connected: &mut bool,
+    port_match: PortMatch,
+    report: &mut impl FnMut(BridgeEvent<'_>),
 ) -> Result<()> {
-    let serial_name = resolve_serial(&config.serial_selector)
-        .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
-    let (mut midi, midi_name) = connect_midi_output(&config.midi_output_selector)?;
+    let serial_name = match port_match {
+        PortMatch::Selector => resolve_serial(&config.serial_selector),
+        PortMatch::Exact => {
+            let names = serial_ports()?
+                .into_iter()
+                .map(|port| port.name)
+                .collect::<Vec<_>>();
+            Ok(names[select_exact_port(&names, &config.serial_selector, "serial port")?].clone())
+        }
+    }
+    .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
+    let (mut midi, midi_name) = connect_midi_output(&config.midi_output_selector, port_match)?;
 
     let mut serial = open_serial(config, &serial_name)?;
     *connected = true;
 
-    eprintln!(
-        "connected: {serial_name} at {} baud (DTR {}) -> MIDI output {midi_name:?}",
-        config.baud,
-        config.dtr.label()
-    );
+    report(BridgeEvent::Connected {
+        serial: &serial_name,
+        midi: &midi_name,
+    });
     if !config.startup_grace.is_zero() {
         eprintln!(
             "waiting {:.2}s for the controller startup/reset grace period",
@@ -273,10 +345,7 @@ fn run_session(
         }
 
         if !config.stats_interval.is_zero() && last_report.elapsed() >= config.stats_interval {
-            eprintln!(
-                "stats: {}",
-                stats.with_live_parser(parser.stats()).summary()
-            );
+            report(BridgeEvent::Stats(stats.with_live_parser(parser.stats())));
             last_report = Instant::now();
         }
     };
@@ -306,7 +375,10 @@ fn open_serial(
         .with_context(|| format!("could not open {serial_name} at {} baud", config.baud))
 }
 
-fn connect_midi_output(selector: &str) -> Result<(MidiOutputConnection, String)> {
+fn connect_midi_output(
+    selector: &str,
+    port_match: PortMatch,
+) -> Result<(MidiOutputConnection, String)> {
     let output = MidiOutput::new(MIDI_CLIENT_NAME)
         .context("could not initialize the operating system MIDI output API")?;
     let ports = output.ports();
@@ -319,13 +391,30 @@ fn connect_midi_output(selector: &str) -> Result<(MidiOutputConnection, String)>
                 .with_context(|| format!("could not read MIDI output name at index {index}"))
         })
         .collect::<Result<Vec<_>>>()?;
-    let index = select_name(&names, selector, "MIDI output")?;
+    let index = match port_match {
+        PortMatch::Selector => select_name(&names, selector, "MIDI output")?,
+        PortMatch::Exact => select_exact_port(&names, selector, "MIDI output")?,
+    };
     let selected_name = names[index].clone();
     let selected_port = ports[index].clone();
     let connection = output
         .connect(&selected_port, MIDI_CONNECTION_NAME)
         .map_err(|error| anyhow!("could not connect to MIDI output {selected_name:?}: {error}"))?;
     Ok((connection, selected_name))
+}
+
+fn select_exact_port(names: &[String], name: &str, kind: &str) -> Result<usize> {
+    let mut matches = names
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| candidate.as_str() == name);
+    let (index, _) = matches
+        .next()
+        .with_context(|| format!("{kind} {name:?} is unavailable"))?;
+    if matches.next().is_some() {
+        bail!("more than one {kind} is named {name:?}");
+    }
+    Ok(index)
 }
 
 fn message_allowed(message: &MidiMessage, profile: MessageProfile) -> bool {
@@ -491,9 +580,22 @@ mod tests {
 
     use super::{
         BridgeStats, DtrMode, MessageProfile, describe_message, forward_serial_chunk,
-        message_allowed,
+        message_allowed, select_exact_port,
     };
     use crate::parser::MidiParser;
+
+    #[test]
+    fn exact_routes_reject_substrings_and_duplicate_names() {
+        let names = [
+            "COM11".to_owned(),
+            "COM11 monitor".to_owned(),
+            "COM12".to_owned(),
+        ];
+        assert_eq!(select_exact_port(&names, "COM11", "port").unwrap(), 0);
+        assert!(select_exact_port(&names, "COM1", "port").is_err());
+        let duplicate_names = ["COM11".to_owned(), "COM11".to_owned()];
+        assert!(select_exact_port(&duplicate_names, "COM11", "port").is_err());
+    }
 
     fn parse_one(bytes: &[u8]) -> crate::parser::MidiMessage {
         let mut parser = MidiParser::default();

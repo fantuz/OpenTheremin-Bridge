@@ -1,8 +1,9 @@
 # OpenTheremin Bridge releases
 
-Each archive contains the bridge executable, README, licence, this guide,
-`BUILD-INFO.txt` and `DEPENDENCIES.txt`. Windows uses ZIP. macOS and Linux use
-tar.gz, which preserves the executable permission. The file name includes
+Each archive contains the command-line bridge executable, README, licence,
+this guide, `BUILD-INFO.txt` and `DEPENDENCIES.txt`. Windows uses ZIP and
+includes the desktop executable in builds with GUI support. macOS and Linux
+use tar.gz to preserve the executable permission. The file name includes
 the version and Rust target, for example
 `opentheremin-bridge-v0.1.0-aarch64-apple-darwin.tar.gz`.
 
@@ -35,16 +36,19 @@ Close any serial monitor or other bridge that owns the USB serial port.
 
 ### Windows x64
 
-The `x86_64-pc-windows-msvc` binary uses the static MSVC runtime. CI checks
-the PE dependency table for Redistributable imports and launches the extracted
-executable on Windows Server 2025. Windows 11 with no Visual C++ Redistributable
+The `x86_64-pc-windows-msvc` executables use the static MSVC runtime. CI checks
+both PE dependency tables for Redistributable imports and launches the extracted
+executables on Windows Server 2025. Windows 11 with no Visual C++ Redistributable
 is the separate clean-host validation target.
 
 Connect the Theremin, confirm Windows assigns a COM port, and start an existing
 WinMM destination such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
 If no COM port appears, check the cable and the USB serial driver for your
-adapter. Create a loopMIDI port such as `Theremin OUT`, then substitute names
-from the port list.
+adapter. Create a loopMIDI port such as `Theremin OUT`. Open
+`opentheremin-bridge-gui.exe`, choose your serial port and MIDI output, then
+select **Start bridge**. Use **Refresh ports** to pick up devices added after
+launching. The desktop app uses 31,250 baud. When using the command line,
+substitute the names shown by `list`.
 
 ```powershell
 .\opentheremin-bridge.exe list
@@ -115,9 +119,11 @@ separately, use `aconnect -o` from the optional `alsa-utils` package.
    See the [hardware test](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md)
    and [clean-Windows procedure](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-packaging.md).
 
-CI inspects dependencies and runs `--version`, `--help`, and `list` from
-each extracted package. This exercises packaging and launch on the listed
-runners. Real serial input, MIDI destination routing and the clean desktop
-installation are separate tests. Build metadata records the tagged commit and
-toolchain. The locked dependency graph makes the build repeatable, while
-different runner images or toolchain versions can produce different hashes.
+CI inspects dependencies and runs `--version`, `--help`, and `list` on the
+command-line executable in each extracted package. The Windows package also
+checks the GUI version, opens and closes its window, and records the executable
+hash in `BUILD-INFO.txt`. Test desktop interactions, real serial input, MIDI
+routing and clean desktop installation separately. Build metadata records the
+tagged commit and toolchain. The locked dependency graph makes the build
+repeatable, while different runner images or toolchain versions can produce
+different hashes.

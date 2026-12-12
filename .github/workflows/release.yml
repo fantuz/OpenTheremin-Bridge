@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: cargo test --locked --target "$TARGET" --all-targets --all-features
 
-      - name: Build release executable
+      - name: Build release executables
         shell: bash
         run: cargo build --locked --release --target "$TARGET" --all-features
 
@@ -78,6 +78,9 @@ jobs:
           $binary = "target/$env:TARGET/release/$env:EXECUTABLE"
           ./scripts/verify-windows-static-crt.ps1 -Binary $binary 6>&1 |
             Tee-Object -FilePath dependencies.txt
+          $gui = "target/$env:TARGET/release/opentheremin-bridge-gui.exe"
+          ./scripts/verify-windows-static-crt.ps1 -Binary $gui 6>&1 |
+            Tee-Object -FilePath dependencies.txt -Append
 
       - name: Verify macOS or Linux executable dependencies
         if: runner.os != 'Windows'
@@ -86,7 +89,7 @@ jobs:
           bash scripts/verify-posix-release.sh "$TARGET" "target/$TARGET/release/$EXECUTABLE" |
             tee dependencies.txt
 
-      - name: Package and smoke-test the extracted executable
+      - name: Package and smoke-test the extracted executables
         shell: bash
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -96,6 +99,10 @@ jobs:
           if [[ "$REF_TYPE" == tag ]]; then
             tag_args=(--tag "$REF_NAME")
           fi
+          gui_args=()
+          if [[ "$TARGET" == x86_64-pc-windows-msvc ]]; then
+            gui_args=(--gui-binary "target/$TARGET/release/opentheremin-bridge-gui.exe")
+          fi
           python scripts/package-release.py \
             --target "$TARGET" \
             --binary "target/$TARGET/release/$EXECUTABLE" \
@@ -103,7 +110,7 @@ jobs:
             --source-commit "$(git rev-parse HEAD)" \
             --minimum-os "$MINIMUM_OS" \
             --signing "$SIGNING" \
-            --dependencies dependencies.txt "${tag_args[@]}"
+            --dependencies dependencies.txt "${tag_args[@]}" "${gui_args[@]}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -150,4 +157,4 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$RELEASE_TAG" "${archives[@]}" SHA256SUMS "${flags[@]}" \
-            --notes "The Windows x64, macOS Apple Silicon and Linux x86_64 archives passed CI. Review the build metadata, platform prerequisites and clean-host hardware results before publishing."
+            --notes "The Windows x64, macOS Apple Silicon and Linux x86_64 archives passed CI. The Windows archive includes the standalone GUI and CLI. Review the build metadata, platform prerequisites and clean-host hardware results before publishing."
