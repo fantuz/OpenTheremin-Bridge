@@ -1,64 +1,37 @@
 # OpenTheremin Bridge
 
-> **Alpha software.** The command line interface and configuration format can
-> still change. Keep a known-good firmware image and test the bridge with a MIDI
-> monitor before using it in a performance.
+<p align="center">
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/ci.yml"><img src="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml"><img src="https://img.shields.io/badge/release%20builds-view%20runs-507269" alt="Release build runs"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases/latest"><img src="https://img.shields.io/github/v/release/fantuz/OpenTheremin-Bridge?label=release" alt="Latest stable release"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases"><img src="https://img.shields.io/github/downloads/fantuz/OpenTheremin-Bridge/total?label=downloads" alt="Release downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/fantuz/OpenTheremin-Bridge" alt="MIT licence"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.85%2B-964b00?logo=rust" alt="Rust 1.85 or newer"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/issues"><img src="https://img.shields.io/github/issues/fantuz/OpenTheremin-Bridge" alt="Open issues"></a>
+</p>
 
-OpenTheremin Bridge turns the raw MIDI 1.0 byte stream produced by an
-OpenTheremin V4 USB serial port into messages on a native MIDI output. It is a
-clean-room replacement for the old Processing/Java serial converter: no Java
-runtime is required, and the parser is designed for real MIDI framing rather
-than fixed groups of three bytes.
+OpenTheremin Bridge forwards MIDI from an OpenTheremin V4 over USB serial to a
+native MIDI output. The desktop app lets you select ports, start and stop
+forwarding, and watch message counts. The CLI offers the same forwarding engine
+for terminal use and troubleshooting.
 
 ## Downloads
 
-The release workflow builds a desktop app and command-line tool for each
-target. Use the portable archive or install the desktop app with the native
-package. Both use the operating system's MIDI and serial services and run
-without installing Rust, Cargo, or Java.
+**v0.2.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 
-| Platform | Portable | Installer | MIDI destination |
+| Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows x64 | ZIP | Setup EXE | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
-| macOS Apple Silicon | tar.gz | DMG with a Finder app | CoreMIDI, for example an IAC bus |
-| Linux x86-64 | tar.gz | DEB | ALSA Sequencer |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
+| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-aarch64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
+| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge_0.2.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz) | ALSA Sequencer |
 
-Check [GitHub Releases](https://github.com/fantuz/OpenTheremin-Bridge/releases)
-for published archives, and the
-[Release packages workflow](https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml)
-for CI candidates. The [release guide](docs/releasing.md) explains how to verify
-downloads and configure MIDI routing on each platform. Windows has been
-exercised on a real V4 through CH340 and loopMIDI. Each published version and
-target has its own portability and hardware test record.
+Every package includes the GUI and CLI. The Bridge uses the operating system’s
+serial and MIDI services and runs without a separate Rust, Cargo, or Java
+installation. The macOS deployment target is 14.0 and the Linux baseline is
+Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
+signature and ships without Apple notarization.
 
-## Current compatibility
-
-The bridge is being developed with the controller firmware in
-[`fantuznet/OpenTheremin_V4_with_MIDI`](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI).
-The exact profile contract, legacy-converter limits and release-pairing rules
-are recorded in the [firmware compatibility guide](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/firmware-compatibility.md).
-Its shared-transport build uses:
-
-```text
-31,250 baud, 8 data bits, no parity, 1 stop bit
-```
-
-The same ATmega328P transmit stream reaches the board's USB-serial adapter and
-an optional physical MIDI OUT. A USB-only firmware can use another baud rate,
-but the bridge and firmware must always agree exactly.
-
-Fresh controller settings default to channel-2 messages such as:
-
-```text
-B1 07 vv    volume-loop CC7
-B1 12 vv    pitch-rod CC18
-B1 7B 00    All Notes Off
-B1 78 00    All Sound Off
-```
-
-A valid settings record in the Theremin EEPROM can change the channel and
-controller assignments. The bridge is intentionally one-way and cannot query
-that configuration, so these bytes are defaults rather than parser invariants.
+[SHA256SUMS for v0.2.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/SHA256SUMS) · [Install and verify](docs/releasing.md) · [Tagged package checks](https://github.com/fantuz/OpenTheremin-Bridge/actions/runs/49001775205)
 
 ## Desktop quick start
 
@@ -74,12 +47,9 @@ that configuration, so these bytes are defaults rather than parser invariants.
 
 To inspect traffic, choose **Monitor → Decoded** for MIDI message names,
 channels and values, or **Hex** for incoming serial bytes, then start the
-bridge. The view keeps the most recent lines. Monitor defaults to **Off**.
-Stop the bridge before switching modes.
-
-Bridge v0.1.0 shipped the command-line tool. Use a newer release or the
-[CI candidate packages](https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml)
-for the desktop app. [Platform setup and system requirements](docs/releasing.md)
+bridge. The monitor defaults to **Off** and keeps the latest 120 lines.
+Stop the bridge before switching modes. Use a MIDI receiver such as MIDI-OX
+to confirm that messages reach the chosen destination.
 
 ## Windows command-line quick start
 
@@ -111,17 +81,34 @@ for the desktop app. [Platform setup and system requirements](docs/releasing.md)
    an antenna and confirm that only the data values change while the expected
    status/controller bytes remain stable.
 
-Serial-to-MIDI is deliberately the only enabled direction in the initial
-release. This prevents an accidental virtual-port feedback loop and matches the
-OpenTheremin controller use case.
+The bridge forwards in one direction, from the serial input to the selected
+MIDI output.
 
-## Platform model
+## Firmware compatibility
 
-The CH340 USB connection presents a serial device on every operating system.
-The bridge sends its bytes to an existing native MIDI destination. On macOS
-and Linux, set up your destination first, then run `./opentheremin-bridge list`
-to find its exact name. The [release guide](docs/releasing.md) has examples.
-A physical DIN output can go directly to a conventional USB-MIDI interface.
+Use the [OpenTheremin V4 controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI).
+The desktop app expects **31,250 baud, 8 data bits, no parity, and 1 stop bit**.
+The default muted controller build supports three-byte MIDI compatibility.
+The firmware and Bridge must use the same baud rate. [Controller firmware verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/11) · [Firmware and Bridge compatibility](docs/firmware-compatibility.md)
+
+Fresh controller settings send the following channel 2 messages. A valid
+saved configuration can change the MIDI channel and controller assignments.
+
+```text
+B1 07 vv    volume-loop CC7
+B1 12 vv    pitch-rod CC18
+B1 7B 00    All Notes Off
+B1 78 00    All Sound Off
+```
+
+## Verification
+
+- On **Windows**, live forwarding through loopMIDI to MIDI-OX passed in Decoded,
+  Hex, and Off on v0.2.0-rc.2. The final v0.2.0 installer passed installation,
+  GUI launch, and uninstall in Windows 11 Sandbox without the Visual C++
+  Redistributable. [RC2 live test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) · [v0.2.0 notes](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.0)
+- On **macOS and Linux**, CI verified packaging and GUI startup. Live Theremin
+  forwarding on those platforms remains untested. [Hardware test follow-up](https://github.com/fantuz/OpenTheremin-Bridge/issues/13)
 
 ## Why a full MIDI parser matters
 
