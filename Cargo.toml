@@ -1,6 +1,6 @@
 [package]
 name = "opentheremin-bridge"
-version = "0.2.0-rc.2"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A robust serial-to-MIDI bridge for OpenTheremin V4"
