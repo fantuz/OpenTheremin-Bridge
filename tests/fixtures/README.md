@@ -1,0 +1,43 @@
+# OpenTheremin V4 UART fixtures
+
+The two baseline streams come from the [v2.2.0 firmware simulator](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/blob/1ba3094b90e393261df7b6c403d3e5634273d61b/tests/check-midi.cjs)
+at commit `1ba3094b90e393261df7b6c403d3e5634273d61b`. Each file contains raw
+UART bytes. [SHA256SUMS](SHA256SUMS) records the SHA-256 of each file.
+
+The target is an Arduino Uno at 16 MHz with Arduino AVR Boards 1.8.8.
+Both simulator runs use `OT_MIDI_BAUD=31250` (8N1), `OT_MUTE_AUDIO=1`,
+`OT_MIDI_SCHEDULER_TICKS=141` and `OT_MIDI_WINDOW_BYTES=12`. Both use phase
+0 and the harness's baseline stimulus with a mute press at 80 ms.
+The firmware harness checks MIDI framing, CC assignments,
+the active note and the final panic sequence. [The capture hook](capture-uart.cjs)
+observes the AVR8js UART callback before the firmware harness decodes messages.
+
+| Input | Origin | Expected Bridge output |
+| --- | --- | --- |
+| `fresh.uart` | Simulator, default build and fresh settings, `OT_MIDI_THREE_BYTE_ONLY=1` | 22 messages, 66 bytes. Channel 2 CC7 and CC18, then velocity-zero Note On, CC123 and CC120. |
+| `saved.uart` | Simulator, `OT_MIDI_THREE_BYTE_ONLY=0`, `--saved --variable-length` | 64 messages, 185 bytes. Channel 3 CC11, CC16/48, Channel Pressure, bend and notes. The final panic releases note 84, then sends CC123 and CC120. |
+| `running.uart` | Synthetic, remove consecutive repeated statuses from `fresh.uart` | Same messages as fresh. Restore 19 omitted statuses. |
+| `startup.uart` | Synthetic, prefix `2A F1` to `fresh.uart` | Same messages as fresh. Count one stray byte and one truncated message if this prefix reaches the parser. |
+
+The Bridge tests compare decoded and forwarded frames against the explicit
+status bytes in the baseline captures at every possible split point. The
+expected diagnostic counters are zero except where listed above.
+
+## Reproduce
+
+Use Node.js 20.19 or later, Arduino CLI, and a separate checkout of the
+firmware at the commit above. Run these commands from the Bridge repository,
+substituting the firmware path if needed.
+
+```sh
+arduino-cli core install arduino:avr@1.8.8
+npm --prefix ../OpenTheremin_V4_with_MIDI/tests ci
+node scripts/check-firmware-fixtures.cjs ../OpenTheremin_V4_with_MIDI
+cargo test --locked --lib uart_contract
+```
+
+The Node check builds both profiles in temporary directories and compares
+each simulated byte and checksum with the committed fixtures. The Rust tests
+use only the committed files. For a deliberate contract change, run the Node
+command with `--write`, inspect the new bytes and hashes, and update the
+firmware revision, expectations and test results in the same change.

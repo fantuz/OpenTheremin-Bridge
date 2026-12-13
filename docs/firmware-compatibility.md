@@ -71,6 +71,12 @@ Record at least:
   stationary interval;
 - disconnect/reconnect result and any physical-DIN limitation.
 
-Cross-repository regression fixtures should be copied as small, immutable byte
-streams with source commit, build flags, capture/generation method and checksum.
-Do not couple the repositories through a submodule or generated build output.
+## UART regression checks
+
+The [versioned UART fixtures](../tests/fixtures/README.md) record the producer
+commit, flags, simulator procedure, expected messages and SHA-256 checksums.
+Cargo uses these local bytes directly. The separate CI comparison rebuilds
+the paired commit and also checks the firmware's current `main` for drift.
+For an intentional change, review both wire formats and update the fixture
+provenance, expected messages and pinned CI revision together. An unplanned
+change in either parser output or emitted bytes fails verification.

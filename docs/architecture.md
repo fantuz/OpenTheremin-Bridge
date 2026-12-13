@@ -27,11 +27,10 @@ fixed-size serial read -> MIDI stream parser -> selected MIDI output
                                loopMIDI -> MIDI-OX / rekordbox
 ```
 
-The serial worker owns the COM/TTY handle. No other thread or application may
-read the same port. The MVP connects to the cross-platform `midir` API directly;
-an explicit output-adapter boundary is planned before adding a Windows MIDI
-Services implementation. Parser behaviour is already independent of OS reads
-because the byte-to-message pipeline has no platform dependencies.
+The worker owns the COM/TTY handle and MIDI connection for one session.
+The session reads from `std::io::Read` and sends complete messages through
+`MidiSink`. The native backend opens `serialport` and `midir` devices. Tests
+substitute scripted endpoints and a simulated clock in the same session loop.
 
 ## MIDI stream parser
 
@@ -73,6 +72,22 @@ Arduino/Processing behavior, while preserve and deassert modes support unusual
 USB-serial wiring and diagnosis. A startup grace period actively drains and
 counts bytes so boot noise or stale controller state is not delivered as a
 burst after the delay.
+
+## Teardown
+
+Each session counts successfully delivered Note On messages per channel and
+key. Note Off and velocity-zero Note On remove one instance. Channel panic
+messages clear that channel. The worker also tracks sustain (CC64) per channel.
+
+On Stop, Ctrl-C, or a connection error, the worker attempts one Note Off for
+each outstanding Note On and releases held sustain through the original MIDI
+connection. If more than 128 voices accumulate on one channel, cleanup falls
+back to a single All Notes Off on that channel. An incoming channel panic
+resets this fallback. A CC7/CC18-only session needs no cleanup. The worker
+counts failed cleanup sends as output errors and keeps the forwarding counters
+specific to input traffic. It discards the session state before reconnecting.
+An unavailable device can prevent cleanup from reaching the receiver.
+Closing the GUI gives the worker up to 750 ms to stop before forced termination.
 
 ## Backpressure
 
@@ -119,9 +134,8 @@ tail latency measured on real hardware.
 | Linux roadmap | ALSA Sequencer | Existing destination first; later application-owned source |
 | Windows 11 roadmap | Windows MIDI Services | Optional app-owned virtual endpoint |
 
-A future Windows MIDI Services backend will introduce a narrow output
-abstraction. The baseline must keep working on systems and receiving
-applications that still use WinMM.
+A future Windows MIDI Services backend can implement the same sink interface.
+The baseline must keep working with systems and applications that use WinMM.
 
 ## Robustness and security
 

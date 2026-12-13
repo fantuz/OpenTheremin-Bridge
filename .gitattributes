@@ -7,3 +7,6 @@
 *.ps1 text eol=lf
 *.sh text eol=lf
 *.py text eol=lf
+*.cjs text eol=lf
+*.uart binary
+SHA256SUMS text eol=lf

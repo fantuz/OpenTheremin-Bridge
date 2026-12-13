@@ -12,6 +12,15 @@ use serialport::{DataBits, FlowControl, Parity, StopBits};
 use crate::parser::{MidiMessage, MidiParser, ParserStats};
 use crate::ports::{resolve_serial, select_name, serial_ports};
 
+mod notes;
+use notes::ActiveNotes;
+
+#[cfg(test)]
+mod session_tests;
+#[cfg(test)]
+#[path = "../tests/fixtures/uart_contract.rs"]
+mod uart_contract;
+
 const MIDI_CLIENT_NAME: &str = "OpenTheremin Bridge";
 const MIDI_CONNECTION_NAME: &str = "OpenTheremin serial input";
 const INITIAL_RECONNECT_DELAY: Duration = Duration::from_millis(250);
@@ -140,41 +149,46 @@ impl BridgeStats {
 ///
 /// Returns the current connection error when reconnect is disabled.
 pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStats> {
-    run_bridge_reporting(config, stop, PortMatch::Selector, |event| match event {
-        BridgeEvent::Connecting => {}
-        BridgeEvent::Connected { serial, midi } => eprintln!(
-            "connected: {serial} at {} baud (DTR {}) -> MIDI output {midi:?}",
-            config.baud,
-            config.dtr.label()
-        ),
-        BridgeEvent::Retrying { error, delay } => eprintln!(
-            "bridge disconnected: {error:#}; retrying in {:.2}s",
-            delay.as_secs_f64()
-        ),
-        BridgeEvent::Stats(stats) => eprintln!("stats: {}", stats.summary()),
-        BridgeEvent::SerialBytes { elapsed, bytes } => {
-            println!("{:>10.3} ms  serial  {}", millis(elapsed), hex_bytes(bytes));
-        }
-        BridgeEvent::MidiMessage {
-            elapsed,
-            message,
-            allowed,
-        } => {
-            if allowed {
-                println!(
-                    "{:>10.3} ms  MIDI     {}",
-                    millis(elapsed),
-                    describe_message(message)
-                );
-            } else {
-                println!(
-                    "{:>10.3} ms  filtered {}",
-                    millis(elapsed),
-                    describe_message(message)
-                );
+    run_bridge_reporting(
+        config,
+        stop,
+        &mut NativeBackend(PortMatch::Selector),
+        |event| match event {
+            BridgeEvent::Connecting => {}
+            BridgeEvent::Connected { serial, midi } => eprintln!(
+                "connected: {serial} at {} baud (DTR {}) -> MIDI output {midi:?}",
+                config.baud,
+                config.dtr.label()
+            ),
+            BridgeEvent::Retrying { error, delay } => eprintln!(
+                "bridge disconnected: {error:#}; retrying in {:.2}s",
+                delay.as_secs_f64()
+            ),
+            BridgeEvent::Stats(stats) => eprintln!("stats: {}", stats.summary()),
+            BridgeEvent::SerialBytes { elapsed, bytes } => {
+                println!("{:>10.3} ms  serial  {}", millis(elapsed), hex_bytes(bytes));
             }
-        }
-    })
+            BridgeEvent::MidiMessage {
+                elapsed,
+                message,
+                allowed,
+            } => {
+                if allowed {
+                    println!(
+                        "{:>10.3} ms  MIDI     {}",
+                        millis(elapsed),
+                        describe_message(message)
+                    );
+                } else {
+                    println!(
+                        "{:>10.3} ms  filtered {}",
+                        millis(elapsed),
+                        describe_message(message)
+                    );
+                }
+            }
+        },
+    )
 }
 
 /// Connection state and periodic forwarding counts from the bridge runtime.
@@ -210,7 +224,7 @@ pub fn run_bridge_with_events(
     stop: &AtomicBool,
     report: impl FnMut(BridgeEvent<'_>),
 ) -> Result<BridgeStats> {
-    run_bridge_reporting(config, stop, PortMatch::Exact, report)
+    run_bridge_reporting(config, stop, &mut NativeBackend(PortMatch::Exact), report)
 }
 
 #[derive(Clone, Copy)]
@@ -219,10 +233,70 @@ enum PortMatch {
     Exact,
 }
 
+trait MidiSink {
+    fn send(&mut self, bytes: &[u8]) -> Result<()>;
+}
+
+impl MidiSink for MidiOutputConnection {
+    fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        MidiOutputConnection::send(self, bytes).map_err(|error| anyhow!("{error}"))
+    }
+}
+
+// Keep timing and device access injectable at the edges of the same session
+// loop used by the CLI and the GUI. Serial input deliberately exposes only Read.
+trait Backend {
+    type Serial: Read;
+    type Midi: MidiSink;
+
+    fn serial_name(&self, selector: &str) -> Result<String>;
+    fn connect_midi(&mut self, selector: &str) -> Result<(Self::Midi, String)>;
+    fn open_serial(&mut self, config: &BridgeConfig, name: &str) -> Result<Self::Serial>;
+    fn now(&self) -> Instant;
+    fn wait(&mut self, delay: Duration, stop: &AtomicBool);
+}
+
+struct NativeBackend(PortMatch);
+
+impl Backend for NativeBackend {
+    type Serial = Box<dyn serialport::SerialPort>;
+    type Midi = MidiOutputConnection;
+
+    fn serial_name(&self, selector: &str) -> Result<String> {
+        match self.0 {
+            PortMatch::Selector => resolve_serial(selector),
+            PortMatch::Exact => {
+                let names = serial_ports()?
+                    .into_iter()
+                    .map(|port| port.name)
+                    .collect::<Vec<_>>();
+                select_exact_port(&names, selector, "serial port")?;
+                Ok(selector.to_owned())
+            }
+        }
+    }
+
+    fn connect_midi(&mut self, selector: &str) -> Result<(Self::Midi, String)> {
+        connect_midi_output(selector, self.0)
+    }
+
+    fn open_serial(&mut self, config: &BridgeConfig, name: &str) -> Result<Self::Serial> {
+        open_serial(config, name)
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn wait(&mut self, delay: Duration, stop: &AtomicBool) {
+        sleep_interruptibly(delay, stop);
+    }
+}
+
 fn run_bridge_reporting(
     config: &BridgeConfig,
     stop: &AtomicBool,
-    port_match: PortMatch,
+    backend: &mut impl Backend,
     mut report: impl FnMut(BridgeEvent<'_>),
 ) -> Result<BridgeStats> {
     validate_config(config)?;
@@ -239,7 +313,7 @@ fn run_bridge_reporting(
             stop,
             &mut stats,
             &mut connected,
-            port_match,
+            backend,
             &mut report,
         ) {
             Ok(()) => break,
@@ -252,7 +326,7 @@ fn run_bridge_reporting(
                     error: &error,
                     delay: reconnect_delay,
                 });
-                sleep_interruptibly(reconnect_delay, stop);
+                backend.wait(reconnect_delay, stop);
                 reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
             }
             Err(error) => return Err(error),
@@ -280,23 +354,14 @@ fn run_session(
     stop: &AtomicBool,
     stats: &mut BridgeStats,
     connected: &mut bool,
-    port_match: PortMatch,
+    backend: &mut impl Backend,
     report: &mut impl FnMut(BridgeEvent<'_>),
 ) -> Result<()> {
-    let serial_name = match port_match {
-        PortMatch::Selector => resolve_serial(&config.serial_selector),
-        PortMatch::Exact => {
-            let names = serial_ports()?
-                .into_iter()
-                .map(|port| port.name)
-                .collect::<Vec<_>>();
-            Ok(names[select_exact_port(&names, &config.serial_selector, "serial port")?].clone())
-        }
-    }
-    .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
-    let (mut midi, midi_name) = connect_midi_output(&config.midi_output_selector, port_match)?;
-
-    let mut serial = open_serial(config, &serial_name)?;
+    let serial_name = backend
+        .serial_name(&config.serial_selector)
+        .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
+    let (mut midi, midi_name) = backend.connect_midi(&config.midi_output_selector)?;
+    let mut serial = backend.open_serial(config, &serial_name)?;
     *connected = true;
 
     report(BridgeEvent::Connected {
@@ -308,17 +373,18 @@ fn run_session(
             "waiting {:.2}s for the controller startup/reset grace period",
             config.startup_grace.as_secs_f64()
         );
-        let discarded = drain_startup_bytes(serial.as_mut(), config.startup_grace, stop)
+        let before = stats.startup_discarded_bytes;
+        drain_startup_bytes(&mut serial, config.startup_grace, stop, stats, backend)
             .with_context(|| format!("serial read failed during startup grace on {serial_name}"))?;
-        stats.serial_bytes = stats.serial_bytes.saturating_add(discarded);
-        stats.startup_discarded_bytes = stats.startup_discarded_bytes.saturating_add(discarded);
+        let discarded = stats.startup_discarded_bytes - before;
         if discarded != 0 {
             eprintln!("discarded {discarded} startup byte(s) from {serial_name}");
         }
     }
 
     let mut parser = MidiParser::new(config.max_sysex_len);
-    let session_started = Instant::now();
+    let mut active = ActiveNotes::default();
+    let session_started = backend.now();
     let mut last_report = session_started;
     let mut buffer = [0_u8; 256];
 
@@ -335,7 +401,7 @@ fn run_session(
                     .saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
                 if config.monitor == MonitorMode::Hex {
                     report(BridgeEvent::SerialBytes {
-                        elapsed: session_started.elapsed(),
+                        elapsed: backend.now().duration_since(session_started),
                         bytes: &buffer[..count],
                     });
                 }
@@ -350,7 +416,7 @@ fn run_session(
                             || (!allowed && config.monitor == MonitorMode::Hex)
                         {
                             report(BridgeEvent::MidiMessage {
-                                elapsed: session_started.elapsed(),
+                                elapsed: backend.now().duration_since(session_started),
                                 message,
                                 allowed,
                             });
@@ -358,7 +424,9 @@ fn run_session(
                     },
                     |message| {
                         midi.send(message.as_bytes())
-                            .map_err(|error| anyhow!("MIDI output {midi_name:?} failed: {error}"))
+                            .with_context(|| format!("MIDI output {midi_name:?} failed"))?;
+                        active.observe(message.as_bytes());
+                        Ok(())
                     },
                 ) {
                     break 'read_loop Err(error);
@@ -370,14 +438,17 @@ fn run_session(
             }
         }
 
-        if !config.stats_interval.is_zero() && last_report.elapsed() >= config.stats_interval {
+        if !config.stats_interval.is_zero()
+            && backend.now().duration_since(last_report) >= config.stats_interval
+        {
             report(BridgeEvent::Stats(stats.with_live_parser(parser.stats())));
-            last_report = Instant::now();
+            last_report = backend.now();
         }
     };
 
     parser.reset_stream();
     stats.absorb_parser(parser.stats());
+    active.release(&mut midi, stats);
     session_result
 }
 
@@ -585,24 +656,27 @@ fn sleep_interruptibly(duration: Duration, stop: &AtomicBool) {
 }
 
 fn drain_startup_bytes(
-    serial: &mut dyn serialport::SerialPort,
+    serial: &mut impl Read,
     duration: Duration,
     stop: &AtomicBool,
-) -> io::Result<u64> {
-    let deadline = Instant::now() + duration;
-    let mut discarded = 0_u64;
+    stats: &mut BridgeStats,
+    backend: &impl Backend,
+) -> io::Result<()> {
+    let started = backend.now();
     let mut buffer = [0_u8; 256];
 
-    while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
+    while !stop.load(Ordering::Relaxed) && backend.now().duration_since(started) < duration {
         match serial.read(&mut buffer) {
             Ok(count) => {
-                discarded = discarded.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+                let count = u64::try_from(count).unwrap_or(u64::MAX);
+                stats.serial_bytes = stats.serial_bytes.saturating_add(count);
+                stats.startup_discarded_bytes = stats.startup_discarded_bytes.saturating_add(count);
             }
             Err(error) if error.kind() == io::ErrorKind::TimedOut => {}
             Err(error) => return Err(error),
         }
     }
-    Ok(discarded)
+    Ok(())
 }
 
 #[cfg(test)]
