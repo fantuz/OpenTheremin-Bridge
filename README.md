@@ -19,14 +19,14 @@ for terminal use and troubleshooting.
 
 ## Downloads
 
-**v0.2.2** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
+**v0.3.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 
 | Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
-| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-aarch64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
-| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
-| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge_0.2.2_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-unknown-linux-gnu.tar.gz) | ALSA Sequencer |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
+| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge_0.3.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
 
 Every package includes the GUI and CLI. The Bridge uses the operating system’s
 serial and MIDI services and runs without a separate Rust, Cargo, or Java
@@ -34,19 +34,27 @@ installation. The macOS deployment target is 14.0 and the Linux baseline is
 Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
 signature and ships without Apple notarization.
 
-[SHA256SUMS for v0.2.2](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/SHA256SUMS) · [Install and verify](docs/releasing.md)
+[SHA256SUMS for v0.3.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
 
 ## Desktop quick start
 
-1. Start or enable your platform's MIDI destination and connect the Theremin.
-   Close any app that already owns the Theremin's serial port.
+1. Connect the Theremin and close any app that owns its serial port.
+   On Windows, start loopMIDI and create a port such as `Theremin OUT`.
 2. Open **OpenTheremin Bridge** from the installed app menu, or run
    `opentheremin-bridge-gui` from the extracted archive (with `.exe` on Windows).
-   Select the serial input and the MIDI destination. Use **Refresh ports** to
-   pick up a newly connected device.
-3. Select **Start bridge**. The desktop app runs at 31,250 baud and shows the
-   number of forwarded messages. In your MIDI receiver, select the destination
-   as its input. Select **Stop bridge** to release the serial port.
+   Select your serial device. On macOS choose the `/dev/cu.` entry.
+3. On **macOS or Linux**, choose **Create virtual port — OpenTheremin MIDI**.
+   Bridge selects it automatically when a successful scan finds no destinations.
+   You can also choose an existing IAC bus or ALSA destination. On **Windows**,
+   select your loopMIDI port or another existing MIDI output.
+4. Select **Start bridge**. In the receiving app, select **OpenTheremin MIDI**
+   as its input, or use the existing port you selected. If the app scans only
+   at startup, open it after starting Bridge. The desktop app uses 31,250 baud.
+
+The virtual port is available while Bridge is running. A USB reconnect keeps
+the same port and subscriptions. **Stop bridge** releases the port. You may
+need to reselect it in the receiving app after restarting. The sent count
+measures messages accepted by the MIDI service. Check reception in your app.
 
 To inspect traffic, choose **Monitor → Decoded** for MIDI message names,
 channels and values, or **Hex** for incoming serial bytes, then start the
@@ -58,6 +66,22 @@ When you stop Bridge or a connection fails, Bridge tries to release outstanding
 notes and held sustain on the original MIDI output. The receiver must still be
 reachable. Reconnecting starts a fresh session. If you use only CC7 and CC18,
 Bridge sends no extra messages on stop.
+
+## macOS and Linux command-line quick start
+
+Run these from the extracted archive. Automatic selection needs one recognized
+Theremin serial adapter. Use `--serial` with a path from `list` if needed.
+
+```sh
+./opentheremin-bridge list
+./opentheremin-bridge run --virtual-midi --monitor decoded
+```
+
+For a custom source name use `--virtual-midi "Stage Left"`. To send to an
+existing destination use `--midi-out "Destination name"` instead. Existing
+scripts that omit both options still look for `Theremin OUT`. A virtual source
+appears in the receiving app's **inputs** after startup. Bridge's `list` shows
+existing **destinations**.
 
 ## Windows command-line quick start
 
@@ -111,15 +135,16 @@ B1 78 00    All Sound Off
 
 ## Verification
 
-- For **v0.2.2**, CI builds and smoke-tests packages on all four targets,
+- For **v0.3.0**, CI builds and smoke-tests packages on all four targets,
   tests the Linux DEB install and purge, and compares uploaded GitHub release
-  assets with the build checksums. [v0.2.2 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.2)
+  assets with the build checksums. [v0.3.0 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.3.0)
 - On **Windows**, live forwarding through loopMIDI to MIDI-OX passed in Decoded,
   Hex, and Off on v0.2.0-rc.2. The final v0.2.0 installer passed installation,
   GUI launch, and uninstall in Windows 11 Sandbox without the Visual C++
   Redistributable. [RC2 live test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) · [v0.2.0 notes](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.0)
-- On **macOS and Linux**, CI verified packaging and GUI startup. Live Theremin
-  forwarding on those platforms remains untested. [Hardware test follow-up](https://github.com/fantuz/OpenTheremin-Bridge/issues/13)
+- On **macOS and Linux**, the native MIDI test uses a separate receiver and
+  simulated serial input. [Live Theremin tests](https://github.com/fantuz/OpenTheremin-Bridge/issues/13)
+  still require physical hardware.
 
 ## Why a full MIDI parser matters
 
@@ -138,7 +163,10 @@ opt-in and intentionally verbose, so leave it off for normal low-latency use.
 - **Two Mac serial paths for one Theremin**. If an older build lists
   `/dev/cu.usbserial-1420` and `/dev/tty.usbserial-1420`, select the
   `/dev/cu.` path. The suffix varies by device and USB port.
-- **No MIDI output on macOS**. Bridge sends to an existing CoreMIDI destination.
+- **No MIDI destinations on macOS or Linux**. Choose **Create virtual port**
+  or run with `--virtual-midi`. If the MIDI service fails to start, check
+  Audio MIDI Setup on macOS or access to `/dev/snd/seq` on Linux.
+- **Using an existing IAC bus on macOS**.
   In **Audio MIDI Setup → Window → Show MIDI Studio**, double-click **IAC Driver**.
   Check **Device is online**, add a bus if needed, and click **Apply**.
   In Bridge, select **Refresh ports** and choose the bus as output. Select

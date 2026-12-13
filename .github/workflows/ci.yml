@@ -48,10 +48,16 @@ jobs:
       - name: Install native dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes $LINUX_BUILD_PACKAGES
-      - uses: dtolnay/rust-toolchain@1.85.0
+      # Updating the action must not change the compiler under test.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: '1.85.0'
       - uses: Swatinem/rust-cache@v2
       - name: Check declared minimum Rust version
-        run: cargo check --locked --all-targets --all-features
+        shell: bash
+        run: |
+          rustc --version | grep -F 'rustc 1.85.0 '
+          cargo check --locked --all-targets --all-features
 
   test:
     name: Test (${{ matrix.os }})
@@ -78,6 +84,10 @@ jobs:
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Run tests
         run: cargo test --locked --all-targets --all-features
+      - name: Receive MIDI through a native ALSA Sequencer source
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: bash scripts/test-alsa.sh
       - name: Build release executables
         run: cargo build --locked --release --all-features
       - name: Smoke the Linux GUI window

@@ -7,7 +7,7 @@ COM port, and this bridge parses and forwards it to a selected MIDI output.
 There is no configuration handshake, shared source dependency or submodule.
 
 The current pair is the [Arduino controller firmware v2.2.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
-and [OpenTheremin Bridge v0.2.2](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.2).
+and [OpenTheremin Bridge v0.3.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.3.0).
 The [firmware project](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI)
 provides the Arduino sketch, HEX, checksum and flash instructions. The Bridge
 release provides the desktop and command-line apps for Windows, macOS and Linux.

@@ -85,6 +85,12 @@ jobs:
         shell: bash
         run: cargo test --locked --target "$TARGET" --all-targets --all-features
 
+      - name: Verify virtual MIDI delivery on the Linux release target
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        shell: bash
+        run: CARGO_BUILD_TARGET="$TARGET" bash scripts/test-alsa.sh
+
       - name: Build release executables
         shell: bash
         run: cargo build --locked --release --target "$TARGET" --all-features

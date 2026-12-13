@@ -32,6 +32,31 @@ discovery worker both see it. The test needs no IAC configuration and sends
 no MIDI traffic. Verify live forwarding separately with a receiver and a
 Theremin using the [Mac setup](releasing.md#macos-apple-silicon-and-intel).
 
+### Virtual MIDI source
+
+The native loopback test feeds the session loop scripted serial reads and
+connects a separate MIDI client to the source that Bridge creates. It checks
+channel 2 CC7 and CC18, a held note and sustain on channel 16, cleanup during
+an incomplete message, and delivery on all 16 channels after a simulated USB
+disconnect. The receiver subscribes only once. Other tests reject empty or
+overlong source names, prevent mixing output modes and exercise MIDI failure
+and recovery without replay.
+
+On macOS the default suite runs the loopback. On Linux the basic suite marks
+it ignored so offline builds need no Sequencer access. Run the dedicated
+test with `bash scripts/test-alsa.sh` when `/dev/snd/seq` is available.
+The Linux CI job and tag build require this separate check. On hosted runners
+that lack a usable Sequencer, the script boots a temporary offline guest with
+an Ubuntu kernel to run the same compiled test. No guest or extra software is
+installed by the Bridge packages.
+
+For a hardware check select **Create virtual port — OpenTheremin MIDI**,
+start Bridge, and subscribe in a second app. Confirm both antennas produce
+the expected controller messages, unplug and reconnect the instrument, then
+confirm reception resumes without subscribing again. Stop Bridge and check
+that its source disappears. Repeat with an existing destination to cover both
+routes. Record the app, OS, serial device, version, channels and CC values.
+
 The CLI tests exercise the MIDI discovery deadline with both a normally
 exiting child process and a deliberately stalled one. For the timeout case,
 check that the child is terminated and reaped. On Windows Sandbox, a

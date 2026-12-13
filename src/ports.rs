@@ -329,8 +329,13 @@ pub fn format_midi_outputs(names: &[String]) -> String {
         .map(|(index, name)| format!("{index}: {name}"))
         .collect::<Vec<_>>();
     let mut listing = format_list("MIDI outputs", &indexed);
+    if cfg!(any(target_os = "macos", target_os = "linux")) && names.is_empty() {
+        listing.push_str("  Use run --virtual-midi to create OpenTheremin MIDI, then select it in your receiving app.\n");
+    }
     if cfg!(target_os = "macos") && names.is_empty() {
-        listing.push_str("  In Audio MIDI Setup > Window > Show MIDI Studio, open IAC Driver.\n");
+        listing.push_str(
+            "  Optional IAC Driver setup in Audio MIDI Setup > Window > Show MIDI Studio.\n",
+        );
         listing.push_str(
             "  Check “Device is online”, add a bus if needed, click Apply and run list again.\n",
         );
@@ -459,6 +464,10 @@ mod tests {
     fn iac_hint_is_only_for_empty_mac_midi_lists() {
         let empty = format_midi_outputs(&[]);
         assert!(empty.starts_with("MIDI outputs:\n  (none)\n"));
+        assert_eq!(
+            empty.contains("--virtual-midi"),
+            cfg!(any(target_os = "macos", target_os = "linux"))
+        );
         assert_eq!(empty.contains("IAC Driver"), cfg!(target_os = "macos"));
         assert_eq!(
             format_midi_outputs(&["Theremin".to_owned()]),
