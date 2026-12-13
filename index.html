@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131413">
+<title>OpenTheremin Bridge · Fantuz</title>
+<meta name="description" content="Play a virtual theremin with your mouse, touch or keyboard. Try the OpenTheremin V4 controller with optional USB serial input and MIDI output.">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f4f1e9;--dim:#adada7;--orange:#ff9e56;--line:#383a37;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+body{margin:0;background:#131413;color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif}
+button,input,select{font:inherit;color:inherit;accent-color:var(--orange)}
+button,select,summary{cursor:pointer}
+button,select{background:#272826;border:1px solid #40413e;border-radius:6px;padding:.55em .85em;font-weight:550;font-size:14px}
+button:hover,select:hover{border-color:#747571;background:#30312f}
+button:active{transform:translateY(1px)}
+button:disabled,select:disabled{opacity:.6;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--orange);outline-offset:4px}
+a{display:inline-flex;align-items:center;gap:8px;color:inherit;text-decoration:none}
+a:hover{color:var(--orange)}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.wrap{max-width:1160px;width:92%;margin:auto}
+nav,header,.metrics,.split,.oct,.bar,.settings,.read,.row,.keyboard,.label,summary,.chooser,.tool{display:flex;align-items:center}
+nav,header,.metrics,.split,.bar,.settings,summary{justify-content:space-between}
+nav{height:62px;border-bottom:1px solid #30312f;font-size:14px;color:#cacbc3}
+.back{font-weight:650;color:var(--ink)}
+nav .row{gap:28px}
+header{padding:30px 0 24px;gap:16px}
+h1{font-size:clamp(30px,4vw,48px);font-weight:600;line-height:1.05;letter-spacing:-.056em;margin:0}
+h1 span{color:var(--orange);font-weight:400}
+header p{margin:10px 0 0;color:#c2c3ba}
+header svg{color:var(--orange);width:46px;height:46px;margin-right:14px;stroke-width:2}
+.instrument{border:1px solid #444541;background:#212220;border-radius:16px;padding:16px;box-shadow:inset 0 1px #ffffff12,0 14px 44px #0003}
+.glass{background:#101210;border:1px solid #494a44;border-radius:10px;box-shadow:0 0 0 3px #161815;overflow:hidden}
+.metrics{padding:16px 24px;border-bottom:1px solid #2f312c;gap:20px}
+.cap,.tick,.hint{font:11px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--dim)}
+.read{gap:32px}
+.value{font:22px/1.1 var(--mono);letter-spacing:-.05em;display:block;margin-top:4px}
+#note{color:var(--orange);min-width:3ch}
+#hz{min-width:7ch}
+.lamp{border-radius:50%;width:7px;height:7px;background:#888d80;margin-right:9px}
+.lit .lamp{background:var(--orange);box-shadow:0 0 9px #ff8844}
+.lit{color:var(--orange)}
+.bars{display:flex;gap:3px;height:19px;align-items:flex-end;margin-top:7px}
+.bars i{display:block;width:5px;border-radius:1px;background:#343730;height:100%}
+.bars i.on{background:var(--orange)}
+#pad{position:relative;height:clamp(220px,33vh,388px);cursor:crosshair;background:radial-gradient(ellipse at 50% 55%,#26231755,transparent 80%),#0e100e;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{width:100%;height:100%;display:block}
+#pitch{display:flex;justify-content:space-between;padding:9px 26px;color:#d9d8cb;border-top:1px solid #282b26;letter-spacing:.02em;font-size:12px}
+#pitch span{width:0;display:flex;justify-content:center}
+#pitch .anchor{color:var(--orange)}
+.hint{position:absolute;left:16px;top:14px;display:flex;align-items:center;gap:6px;letter-spacing:.04em;color:#b8b4a6;pointer-events:none}
+.hint svg{width:15px;height:15px}
+.hint.right{left:auto;right:16px;flex-direction:row-reverse}
+.settings{padding:21px 8px;gap:22px}
+.chooser,.tool{gap:12px}
+.chooser button{height:37px;min-width:51px;border:0;display:grid;place-items:center;padding:6px 10px;color:#d2d3ca;background:transparent}
+.chooser svg{width:30px;height:23px}
+.options{display:flex;gap:2px;padding:3px;border-radius:9px;background:#141514;border:1px solid #323430}
+.options button:hover{background:#2e302b}
+.options button[aria-pressed=true]{background:var(--orange);color:#1c1309;box-shadow:0 2px 5px #0005}
+.knob{flex:1;max-width:215px}
+.split{gap:8px}
+.small{font:12px var(--mono);color:#d8d8cf}
+input[type=range]{display:block;width:100%;margin:12px 0 3px;appearance:none;border-radius:10px;background:linear-gradient(90deg,var(--orange) var(--val),#484a45 var(--val));height:4px;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{appearance:none;background:#ede8db;box-shadow:0 1px 5px #0006;border-radius:50%;width:14px;height:14px}
+input[type=range]::-moz-range-thumb{background:#ede8db;border-radius:50%;width:14px;height:14px;border:0}
+#snap{display:flex;align-items:center;gap:9px;border:1px solid #474942;background:#262825;height:40px;font-size:13px}
+#snap:before{content:"";width:8px;height:8px;background:#888d80;border-radius:50%}
+#snap[aria-pressed=true]{color:var(--orange);border-color:#9f6033}
+#snap[aria-pressed=true]:before{background:var(--orange)}
+.keyboard{gap:16px}
+.oct{flex-direction:column;gap:11px;min-width:146px}
+.oct .row{gap:12px}
+.oct button{padding:0;width:34px;height:34px;font-size:19px}
+#octave{font:17px var(--mono)}
+#keys{height:110px;display:flex;position:relative;flex:1;gap:3px;touch-action:none;-webkit-user-select:none;user-select:none;background:#111210;border:4px solid #111210;border-radius:8px}
+.ivory,.ebony{display:flex;align-items:flex-end;justify-content:center;border:0;font:13px var(--mono);padding:0 0 13px;touch-action:none;position:relative;border-radius:2px 2px 5px 5px}
+.ivory,.ivory:hover{flex:1;width:0;height:100%;background:linear-gradient(#c8c6bf 0,#e9e7df 18%,#f5f2e9 85%,#e6e2d9 96%);color:#575853;box-shadow:inset 0 -5px #a6a497}
+.ebony,.ebony:hover{background:linear-gradient(#1c1d1b,#141513 75%,#333532 94%);border:2px solid #131412;color:#c9c9c2;position:absolute;top:0;height:62%;width:7.5%;margin-left:-3.75%;z-index:1;box-shadow:0 3px 3px #0006,inset 0 -4px #070807;padding-bottom:9px}
+.ivory:hover,.ebony:hover{filter:brightness(.94)}
+#keys button.down{background:#ffa15d;color:#23160e;box-shadow:inset 0 -3px #bd6423,0 0 12px #ff944533;transform:translateY(2px)}
+#keys button:focus-visible{outline-offset:-5px}
+.bar{margin:14px 4px 0;color:var(--dim);font-size:13px;gap:12px}
+.bar kbd{font:11px var(--mono);color:#d5d6ce;border-radius:4px;border:1px solid #474941;padding:2px 5px}
+.bar button{color:#e3e2da;padding:0;font-size:13px;border:none;background:transparent}
+.bar button:hover{color:var(--orange)}
+.bar .row{gap:6px}
+details{margin:18px 0 26px;border-top:1px solid var(--line)}
+summary{padding:16px 4px;list-style:none;font-weight:600}
+summary::-webkit-details-marker{display:none}
+summary>svg{color:var(--dim)}
+details[open] summary>svg{transform:rotate(180deg)}
+summary .row{gap:12px}
+.ports{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:6px 4px 20px}
+.ports h2{font-size:16px;margin:0}
+.ports p{font-size:14px;color:#bfc0b8;margin:8px 0 14px}
+.ports .row{gap:10px;flex-wrap:wrap}
+.ports select{max-width:100%;min-width:0}
+.ports .msg{font:13px/1.4 var(--mono);color:var(--orange);margin:12px 0 0}
+#alert{color:#ffb580}
+#alert:empty{display:none}
+@media(min-width:901px) and (max-height:880px){
+ nav{height:50px}
+ header{padding:18px 0}
+ h1{font-size:38px}
+ .metrics{padding:10px 23px}
+ .settings{padding:14px 8px}
+ #pad{height:clamp(190px,30vh,275px)}
+ #keys{height:96px}
+}
+@media(max-width:900px){
+ .settings{display:grid;grid-template-columns:1fr 1fr;gap:16px 32px}
+ .knob{width:100%;max-width:none}
+ #snap{grid-row:1;grid-column:2;justify-self:start}
+ .chooser{justify-content:space-between}
+ .oct{min-width:122px}
+ .keyboard{gap:10px}
+}
+@media(max-width:650px){
+ .wrap{width:94%}
+ nav{height:50px;font-size:13px}
+ nav .row{gap:15px}
+ header{padding:22px 4px 17px}
+ header p{font-size:14px;margin-top:8px}
+ header svg{width:31px;height:31px;margin-right:8px}
+ .instrument{padding:9px;border-radius:12px}
+ .metrics{padding:11px 12px;gap:6px}
+ .read{gap:18px}
+ .value{font-size:17px}
+ .cap{font-size:10px}
+ .bars{gap:2px;height:15px}
+ .bars i{width:3px}
+ #pad{height:clamp(194px,30vh,292px)}
+ #pitch{padding:7px 15px;font-size:11px}
+ .hint{left:9px;top:9px;font-size:10px}
+ .hint.right{right:9px}
+ .settings{grid-template-columns:1fr 1fr;gap:16px 21px;padding:14px 4px 18px}
+ .chooser .cap{display:none}
+ .chooser button{min-width:33px;padding:4px 6px;height:31px}
+ .chooser svg{width:23px}
+ #snap{justify-self:end;height:37px}
+ .keyboard{flex-direction:column-reverse;gap:12px}
+ #keys{height:94px;flex:auto;width:100%;gap:2px}
+ .oct{flex-direction:row;justify-content:space-between;width:100%;padding:0 4px}
+ .oct button{width:39px}
+ .bar{margin:10px 4px 2px;font-size:12px}
+ .bar .guidance{display:none}
+ .ports{grid-template-columns:1fr;gap:26px}
+}
+@media(max-width:420px){
+ .read{gap:12px}
+ .bars i{width:2px}
+ nav .source span{display:none}
+ #state{font-size:0}
+ #state .lamp{margin-right:3px}
+ #snap{padding:0 7px;gap:6px;font-size:12px}
+ .settings{column-gap:11px}
+ h1{font-size:27px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="Project links">
+ <a class="back" href="../"><svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg> Fantuz</a>
+ <div class="row">
+ <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases/latest">Desktop app <svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+ <a class="source" href="https://github.com/fantuz/OpenTheremin-Bridge" aria-label="Source on GitHub"><svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6m-4-15-4 18"/></svg><span>GitHub</span></a>
+ </div>
+</nav>
+<main>
+<header>
+ <div>
+  <div class="row"><svg viewBox="0 0 36 36"><path d="M3 19v-2m5 8V11m5 20V5m5 19V12m5 18V6m5 18V12m5 7v-2"/></svg><h1>OpenTheremin <span>Bridge</span></h1></div>
+  <p>Hold and drag across the pad to change pitch. Move up for more volume, or play the keys below.</p>
+ </div>
+</header>
+<section class="instrument" aria-label="Theremin synthesizer">
+ <div class="glass">
+  <div class="metrics">
+   <div class="read">
+    <div><div class="cap">Note</div><output class="value" id="note">A4</output></div>
+    <div><div class="cap">Pitch · Hz</div><output class="value" id="hz">440.00</output></div>
+    <div><div class="cap">Level</div><div id="bars" class="bars"></div></div>
+   </div>
+   <div class="label cap" id="state"><i class="lamp"></i><span id="status">Ready</span></div>
+  </div>
+  <div id="pad" role="img" aria-label="Pitch and level pad. Use the piano buttons below for keyboard access.">
+   <canvas id="scope"></canvas>
+   <div class="hint"><svg viewBox="0 0 24 24"><path d="M12 21V3m-7 7 7-7 7 7"/></svg>Level</div>
+   <div class="hint right"><svg viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>Pitch</div>
+  </div>
+  <div class="tick" id="pitch"></div>
+ </div>
+ <div class="settings">
+  <div class="chooser"><span class="cap">Wave</span>
+   <div class="options" aria-label="Waveform" role="group">
+    <button data-wave="sine" aria-pressed="true" aria-label="Sine" title="Sine"><svg viewBox="0 0 32 20"><path d="M1 10C6 0 10 0 16 10S26 20 31 10"/></svg></button>
+    <button data-wave="triangle" aria-pressed="false" aria-label="Triangle" title="Triangle"><svg viewBox="0 0 32 20"><path d="m1 10 7-7 16 14 7-7"/></svg></button>
+    <button data-wave="sawtooth" aria-pressed="false" aria-label="Sawtooth" title="Sawtooth"><svg viewBox="0 0 32 20"><path d="M2 16 16 4v12L30 4"/></svg></button>
+    <button data-wave="square" aria-pressed="false" aria-label="Square" title="Square"><svg viewBox="0 0 32 20"><path d="M2 10V4h14v12h14v-6"/></svg></button>
+   </div>
+  </div>
+  <button id="snap" aria-pressed="false" title="Round the pad pitch to the nearest semitone">Snap to notes</button>
+  <div class="knob"><div class="split"><label class="cap" for="glide">Glide</label><output class="small" id="glideOut">35 ms</output></div><input id="glide" type="range" min="0" max="250" step="5" value="35"></div>
+  <div class="knob"><div class="split"><label class="cap" for="volume">Volume</label><output class="small" id="volumeOut">35%</output></div><input id="volume" type="range" min="0" max="100" value="35"></div>
+ </div>
+ <div class="keyboard">
+  <div class="oct">
+    <div class="cap">Key octave</div>
+    <div class="row"><button id="lower" aria-label="Lower octave" title="Lower octave (Z)">−</button><output id="octave">C4</output><button id="higher" aria-label="Raise octave" title="Raise octave (X)">+</button></div>
+  </div>
+  <div id="keys" role="group" aria-label="Piano keys"></div>
+ </div>
+ <div class="bar">
+  <span><span class="guidance">Play with <kbd>A</kbd> – <kbd>K</kbd> &nbsp; · &nbsp; Octave <kbd>Z</kbd> <kbd>X</kbd> &nbsp; · &nbsp; </span>One voice at a time</span>
+  <button class="row" id="stop"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none"/></svg> Stop <kbd>Esc</kbd></button>
+ </div>
+</section>
+<p id="alert" role="alert"></p>
+<details>
+ <summary><span class="row"><svg viewBox="0 0 24 24"><path d="M8 3v5m8-5v5m-11 0h14v2q0 7-7 7t-7-7ZM12 17v5"/></svg> Hardware &amp; MIDI <span class="cap" id="connected"></span></span><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></summary>
+ <div class="ports">
+  <div><h2>OpenTheremin V4 input</h2>
+   <p>Use the V4 controller firmware with its default CC7 and CC18 assignments on channel 2. Close other serial apps, then choose the USB port. Stop disconnects it.</p>
+   <button id="serial">Connect USB serial</button>
+   <p id="serialMsg" class="msg" role="status">Web Serial · 31,250 baud</p>
+  </div>
+  <div><h2>MIDI output</h2>
+   <p>Choose a destination to send the same channel 2 controls from the pad, keys or V4. Map CC7 to level and CC18 to pitch in your receiver. These are controller messages only.</p>
+   <div class="row"><button id="midi">Enable MIDI</button><select id="destination" aria-label="MIDI destination" disabled><option value="">No output</option></select></div>
+   <p id="midiMsg" class="msg" role="status">Web MIDI · existing outputs only</p>
+  </div>
+ </div>
+</details>
+</main>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const clamp = (n, max = 1) => Math.max(0, Math.min(max, n));
+const base = 48, span = 36, noteNames = 'C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ');
+const nameOf = n => noteNames[n%12] + (Math.floor(n/12)-1);
+const freq = n => 440 * Math.pow(2,(n-69)/12);
+const pad = $('pad'), keys = $('keys'), canvas = $('scope'), g = canvas.getContext('2d');
+let playing = false, note = 69, level = .58, waveform = 'sine', snap = false, octave = 4;
+let ctx, osc, amp, master, owner = null, pointer = null, scheduled = false;
+let serialPort, reader, midi, output, midiLevel, midiPitch, serialCount = 0;
+let rod = null, loop = 0;
+const buttons = [], letters = 'AWSEDFTGYHUJK';
+for (let i=0;i<18;i++) $('bars').append(document.createElement('i'));
+for (let i=0;i<=12;i++) {
+ const s=document.createElement('span');
+ s.textContent = i%4===0 ? nameOf(base+3*i) : '·';
+ if(i%4===0) s.className='anchor';
+ $('pitch').append(s);
+}
+function indicate(){
+ const n=Math.round(note);
+ $('note').textContent=nameOf(n);
+ $('hz').textContent=freq(note).toFixed(2);
+ $('state').classList.toggle('lit',playing);
+ $('status').textContent=playing ? (owner==='usb'?'V4 input':'Playing') : 'Ready';
+ const barCount=playing?Math.round(level*18*Number($('volume').value)/100):0;
+ Array.from($('bars').children).forEach((b,i)=>b.classList.toggle('on',i<barCount));
+ buttons.forEach((b,i)=>b.classList.toggle('down',playing && n===12*(octave+1)+i));
+ redraw();
+}
+function ensureAudio(){
+ if (!ctx) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC){$('alert').textContent='Web Audio is unavailable in this browser.';return false}
+  ctx=new AC();
+  osc=ctx.createOscillator(); osc.type=waveform;
+  amp=ctx.createGain(); amp.gain.value=0;
+  master=ctx.createGain(); master.gain.value=Number($('volume').value)/100*.25;
+  osc.connect(amp); amp.connect(master); master.connect(ctx.destination); osc.start();
+ }
+ if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume().catch(()=>{$('alert').textContent='Audio paused. Allow audio in your browser and try again.'});
+ return true;
+}
+function transmit(cc,value){
+ if(!output) return;
+ try {output.send([0xb1,cc,value])}
+ catch {output=null;$('destination').value='';$('midiMsg').textContent='Output unavailable. Select a connected port.';portsStatus()}
+}
+function sound(n,v,source){
+ if(!ensureAudio())return;
+ const first=!playing;
+ owner=source;
+ note=snap && source==='pad' ? Math.round(n):n;
+ level=clamp(v);
+ const t=ctx.currentTime;
+ osc.frequency.setTargetAtTime(freq(note),t,first ? .002 : Math.max(.001,Number($('glide').value)/3000));
+ amp.gain.setTargetAtTime(level,t,.009);
+ playing=true;
+ const p=Math.round(clamp((note-base)/span)*127), l=Math.round(level*127);
+ if(midiPitch!==p)transmit(18,p);
+ if(midiLevel!==l)transmit(7,l);
+ midiPitch=p;midiLevel=l;
+ indicate();
+}
+function release(){
+ if(playing){amp.gain.setTargetAtTime(0,ctx.currentTime,.012);transmit(7,0)}
+ midiPitch=midiLevel=undefined;
+ playing=false;owner=null;pointer=null;
+ indicate();
+}
+function stop(){
+ release();
+ if(reader)reader.cancel().catch(()=>{});
+}
+$('stop').onclick=stop;
+window.addEventListener('blur',()=>{if(owner!=='usb')release()});
+window.addEventListener('pagehide',stop);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+for(const id of ['volume','glide']){
+ const range=$(id);
+ range.oninput=()=>{
+  $(id+'Out').textContent=range.value+(id==='volume'?'%':' ms');
+  range.style.setProperty('--val',(range.value/range.max*100)+'%');
+  if(master)master.gain.setTargetAtTime($('volume').value/100*.25,ctx.currentTime,.012);
+  indicate();
+ };
+ range.oninput();
+}
+document.querySelectorAll('[data-wave]').forEach(b=>b.onclick=()=>{
+ waveform=b.dataset.wave;
+ if(osc)osc.type=waveform;
+ document.querySelectorAll('[data-wave]').forEach(btn=>btn.setAttribute('aria-pressed',btn===b));
+ redraw();
+});
+$('snap').onclick=()=>{
+ snap=!snap;$('snap').setAttribute('aria-pressed',snap);
+ if(snap && owner==='pad') sound(note,level,'pad');
+};
+function keySound(index,source){
+ sound(12*(octave+1)+index,.75,source);
+}
+function changeOctave(delta){
+ if(owner!=='usb')release();
+ octave=Math.max(3,Math.min(5,octave+delta));
+ $('octave').textContent='C'+octave;
+ $('lower').disabled=octave===3;
+ $('higher').disabled=octave===5;
+ buttons.forEach((btn,i)=>{
+   const name=nameOf((octave+1)*12+i)+' ('+letters[i]+')';
+   btn.title=name;btn.setAttribute('aria-label',name);
+ });
+ indicate();
+}
+let white=0;
+for(let i=0;i<letters.length;i++){
+ const b=document.createElement('button');
+ b.textContent=letters[i];b.dataset.index=i;
+ if(noteNames[i%12].includes('♯')){
+  b.className='ebony';b.style.left=(white*12.5)+'%';
+ } else {b.className='ivory';white++}
+ b.onclick=e=>{
+  if(e.detail===0){
+   const token={};keySound(i,token);
+   setTimeout(()=>{if(owner===token)release()},430);
+  }
+ };
+ buttons.push(b);keys.append(b);
+}
+changeOctave(0);
+$('lower').onclick=()=>changeOctave(-1);
+$('higher').onclick=()=>changeOctave(1);
+function gesture(el,e){
+ if(el===pad){
+  const rect=el.getBoundingClientRect();
+  const margin=innerWidth<=650?15:26;
+  sound(base+span*clamp((e.clientX-rect.left-margin)/(rect.width-2*margin)),1-clamp((e.clientY-rect.top)/rect.height),'pad');
+ }else{
+  const b=document.elementFromPoint(e.clientX,e.clientY);
+  if(b && keys.contains(b) && b.dataset.index!==undefined)keySound(Number(b.dataset.index),'piano');
+ }
+}
+for(const el of [pad,keys]){
+ el.onpointerdown=e=>{
+  if(e.button!==0||pointer!==null)return;
+  e.preventDefault();el.setPointerCapture(e.pointerId);pointer=e.pointerId;
+  gesture(el,e);
+ };
+ el.onpointermove=e=>{if(e.pointerId===pointer)gesture(el,e)};
+ el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===pointer)release()};
+ el.oncontextmenu=e=>e.preventDefault();
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){stop();return}
+ if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||e.target.tagName==='SELECT'||pointer!==null)return;
+ const letter=e.key.toUpperCase(),i=letters.indexOf(letter);
+ if(i>=0){e.preventDefault();keySound(i,e.code||letter)}
+ if(letter==='Z'||letter==='X')changeOctave(letter==='Z'?-1:1);
+});
+document.addEventListener('keyup',e=>{if(owner===(e.code||e.key.toUpperCase()))release()});
+
+// A pitch-scaled waveform preview, with octave divisions and a movable crosshair.
+function redraw(){
+ if(!scheduled){scheduled=true;requestAnimationFrame(draw)}
+}
+function shape(t){
+ const v=t-Math.floor(t);
+ if(waveform==='sine')return Math.sin(t*2*Math.PI);
+ if(waveform==='triangle')return 1-4*Math.abs(v-.5);
+ if(waveform==='square')return v<.5?1:-1;
+ return v*2-1;
+}
+function draw(t){
+ scheduled=false;
+ const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
+ if(!w||!h)return;
+ if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+ }
+ g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+ const margin=innerWidth<=650?15:26,step=(w-2*margin)/span;
+ const x=margin+step*(note-base),y=clamp(h*(1-level)-8,h-16)+8;
+ function line(x1,y1,x2,y2,color){
+  g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.strokeStyle=color;g.stroke();
+ }
+ g.lineWidth=1;
+ for(let i=0;i<=span;i++){
+  const xx=Math.round(margin+step*i)+.5;
+  line(xx,0,xx,h,i%12===0?'#3a3b32':i%3===0?'#2a2c26':'#1c1f1b');
+  line(xx,h-(i%3===0?9:4),xx,h,'#777668');
+ }
+ for(let i=1;i<10;i++){
+  const yy=Math.round(i*h/10)+.5;
+  line(0,yy,w,yy,i===5?'#393a32':'#242620');
+ }
+ const phase=playing ? (t/1400)%1:.04,cycles=freq(note)/100;
+ const glow=g.createRadialGradient(x,y,0,x,y,105);
+ glow.addColorStop(0,'#ff963e1a');glow.addColorStop(1,'#ff963e00');
+ g.fillStyle=glow;g.fillRect(x-105,y-105,210,210);
+ // The centre trace shows the selected oscillator. Fainter traces trail it.
+ for(let j=6;j>=0;j--){
+  g.beginPath();
+  for(let px=0;px<=w;px++){
+   const dx=(px-w/2)/w,env=.12+.88*Math.pow(Math.cos(dx*Math.PI),1.2);
+   const dy=shape(dx*cycles+phase-j*.032)*h*.44*level*env*(1-j*.09);
+   g.lineTo(px,h/2-dy);
+  }
+  g.lineJoin='round';g.strokeStyle=j?'rgba(255,152,69,'+(.24-.028*j)+')':'#ffae63';
+  g.lineWidth=j?1.25:2.3;g.shadowBlur=j?0:9;g.shadowColor='#ff8025';g.stroke();g.shadowBlur=0;
+ }
+ g.lineWidth=1;g.setLineDash([3,5]);
+ line(x,0,x,h,'#ffc38299');line(0,y,w,y,'#ffc38266');g.setLineDash([]);
+ g.beginPath();g.arc(x,y,playing?13:11,0,Math.PI*2);g.strokeStyle='#ffb56c';g.fillStyle='#231d16';g.fill();g.stroke();
+ g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.fillStyle='#ffc083';g.fill();
+ if(playing&&!matchMedia('(prefers-reduced-motion: reduce)').matches)redraw();
+}
+window.addEventListener('resize',redraw);
+redraw();
+
+// V4 defaults. Only channel 2 CC7 and CC18 are mapped. Ignore system messages.
+function portsStatus(){
+ $('connected').textContent=[reader?'USB':'',output?'MIDI':''].filter(Boolean).join(' + ');
+}
+function controlChange(cc,value){
+ if(cc===120||cc===123){loop=0;if(owner==='usb')release();return}
+ if(cc===7)loop=value;
+ else if(cc===18)rod=value;
+ else return;
+ serialCount++;
+ if(owner && owner!=='usb')return;
+ if(loop>0&&rod!==null)sound(base+span*rod/127,loop/127,'usb');
+ else {
+  if(owner==='usb')release();
+  if(cc===18)transmit(18,rod);
+  else if(!loop)transmit(7,0);
+ }
+ $('serialMsg').textContent='CC7 '+loop+' · CC18 '+(rod??'–')+' · '+serialCount+' received';
+}
+function parser(){
+ let status=0,cc=null;
+ return bytes=>{
+  for(const b of bytes){
+   if(b>=248)continue;
+   if(b>=128){status=b;cc=null;continue}
+   if(status!==177)continue;
+   if(cc===null)cc=b;
+   else{controlChange(cc,b);cc=null}
+  }
+ };
+}
+const serial=$('serial');
+if(!navigator.serial){serial.disabled=true;$('serialMsg').textContent='Web Serial unavailable. Try desktop Chrome or Edge over HTTPS.'}
+serial.onclick=async()=>{
+ if(reader){stop();return}
+ serial.disabled=true;
+ let msg='Serial port closed.';
+ try {
+  if(!ensureAudio())return;
+  serialPort=await navigator.serial.requestPort();
+  await serialPort.open({baudRate:31250});
+  reader=serialPort.readable.getReader();
+  loop=serialCount=0;rod=null;
+  const parse=parser();
+  serial.textContent='Disconnect USB';serial.disabled=false;
+  $('serialMsg').textContent='Connected · waiting for channel 2 controls';
+  portsStatus();
+  while(true){
+   const {value,done}=await reader.read();
+   if(done)break;
+   parse(value);
+  }
+ } catch(e){msg=e.name==='NotFoundError'?'No serial port selected.':'USB unavailable. Check the port, permissions and 31,250 baud support.'}
+ finally{
+  if(owner==='usb')release();
+  serial.disabled=true;
+  if(reader){reader.releaseLock();reader=null}
+  if(serialPort){await serialPort.close().catch(()=>{});serialPort=null}
+  serial.textContent='Connect USB serial';serial.disabled=false;
+  $('serialMsg').textContent=msg;portsStatus();
+ }
+};
+const dest=$('destination');
+function refreshOutputs(){
+ const previous=output?.id;
+ dest.replaceChildren(new Option('No output',''));
+ for(const port of midi.outputs.values()){
+  if(port.state==='connected')dest.add(new Option(port.name||'MIDI destination',port.id));
+ }
+ if(previous&&midi.outputs.get(previous)?.state==='connected')dest.value=previous;
+ else output=null;
+ dest.disabled=dest.options.length===1;
+ $('midiMsg').textContent=dest.disabled?'No outputs detected. Connect a MIDI destination.':output?'Sending CC7 and CC18 on channel 2.':'Choose an output to start sending.';
+ portsStatus();
+}
+dest.onchange=()=>{
+ if(output && playing)transmit(7,0);
+ output=midi.outputs.get(dest.value)||null;
+ midiLevel=midiPitch=undefined;
+ if(output&&playing)sound(note,level,owner);
+ refreshOutputs();
+};
+if(!navigator.requestMIDIAccess){$('midi').disabled=true;$('midiMsg').textContent='Web MIDI unavailable. Try desktop Chrome or Edge over HTTPS.'}
+$('midi').onclick=async()=>{
+ try{
+  midi=await navigator.requestMIDIAccess();
+  midi.onstatechange=refreshOutputs;refreshOutputs();
+  $('midi').textContent='Refresh';
+ } catch{$('midiMsg').textContent='MIDI access was unavailable. Check browser permissions.'}
+};
+</script>
+</body>
+</html>
