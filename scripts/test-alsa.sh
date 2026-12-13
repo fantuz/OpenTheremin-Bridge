@@ -30,8 +30,10 @@ else
   echo 'Testing the ALSA Sequencer in an isolated Ubuntu guest'
   sudo -n apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio kmod zstd
   binary=$(cargo test --locked --all-features --lib --no-run --message-format=json |
-    jq -er 'select(.reason == "compiler-artifact" and .target.name == "opentheremin_bridge"
-      and .profile.test and .executable != null) | .executable')
+    jq -ser 'map(select(.reason == "compiler-artifact" and .target.name == "opentheremin_bridge"
+      and .profile.test and .executable != null))
+      | if length == 1 then .[0].executable else error("Expected one Bridge test executable") end')
+  [[ -x $binary ]] || { echo "Missing test executable: $binary" >&2; exit 1; }
   cd "$work"
   abi=$(apt-cache depends linux-image-generic |
     awk '$1 == "Depends:" && $2 ~ /^linux-image-[0-9].*-generic$/ {sub(/^linux-image-/, "", $2); print $2}')

@@ -234,9 +234,7 @@ fn virtual_source_is_recreated_after_midi_failure_without_replay() {
     assert_eq!(stats.output_errors, 1);
     assert_eq!(stats.reconnects, 2);
     let output = backend.script.output.borrow();
-    assert_eq!(output.len(), 2);
-    assert!(output[0].is_empty());
-    assert_eq!(output[1], [[0xB1, 18, 10]]);
+    assert_eq!(output.as_slice(), [vec![], vec![vec![0xB1, 18, 10]]]);
 }
 
 #[test]
