@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#131413">
 <title>OpenTheremin Bridge · Fantuz</title>
-<meta name="description" content="Play a virtual theremin with your mouse, touch or keyboard. Try the OpenTheremin V4 controller with optional USB serial input and MIDI output.">
+<meta name="description" content="Play a virtual theremin with phone tilt, touch, mouse or keyboard. Try the OpenTheremin V4 controller with optional USB serial input and MIDI output.">
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--ink:#f4f1e9;--dim:#adada7;--orange:#ff9e56;--line:#383a37;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
@@ -101,6 +101,23 @@ summary .row{gap:12px}
 .ports .msg{font:13px/1.4 var(--mono);color:var(--orange);margin:12px 0 0}
 #alert{color:#ffb580}
 #alert:empty{display:none}
+#motion{display:none}
+@media (any-pointer:coarse),(max-width:900px){
+ #motion{display:block;margin:0 2px 12px;padding:12px 13px;background:#22231f;border:1px solid #444541;border-radius:11px}
+ #motion.on{border-color:#8d603b}
+ #motion h2{display:flex;align-items:center;gap:8px;font-size:16px;margin:0;font-weight:600;letter-spacing:-.3px}
+ #motion h2 svg{color:var(--orange);width:22px;height:22px}
+ #motion p{font-size:13px;margin:8px 0 0;color:#c2c3ba}
+ #motion button,#motion select{min-height:39px;font-size:13px}
+ #tilt{background:var(--orange);color:#241407;border-color:transparent}
+ #tilt[aria-pressed=true]{background:#41251f;color:#ffbe9a;border-color:#ac6746}
+ #motion .tools{margin-top:11px;gap:8px;flex-wrap:wrap}
+ #motion .tools:not([hidden]){display:flex;align-items:center}
+ #motion label{font-size:13px;color:#c2c3ba;margin-left:auto}
+ #motion select{padding:5px}
+ #axis{display:block;font:12px var(--mono);color:var(--orange);margin-top:9px;font-variant-numeric:tabular-nums}
+ #axis:empty{display:none}
+}
 @media(min-width:901px) and (max-height:880px){
  nav{height:50px}
  header{padding:18px 0}
@@ -177,6 +194,19 @@ summary .row{gap:12px}
   <p>Hold and drag across the pad to change pitch. Move up for more volume, or play the keys below.</p>
  </div>
 </header>
+<section id="motion" aria-labelledby="motionTitle">
+ <div class="split">
+  <h2 id="motionTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2" transform="rotate(22 12 12)"/><path d="M9 17h1M2 9l2-4 1 4m17 6-2 4-1-4"/></svg> Tilt to play</h2>
+  <button id="tilt" aria-pressed="false">Enable tilt</button>
+ </div>
+ <p id="tiltInfo" role="status">Hold your phone steady, screen up. Tilt left or right for pitch. Raise the top edge for volume.</p>
+ <div id="tiltTools" class="tools" hidden>
+  <button id="centre">Recenter</button>
+  <label for="sensitivity">Sensitivity</label>
+  <select id="sensitivity"><option value="48">Low</option><option value="32" selected>Medium</option><option value="18">High</option></select>
+ </div>
+ <span id="axis"></span>
+</section>
 <section class="instrument" aria-label="Theremin synthesizer">
  <div class="glass">
   <div class="metrics">
@@ -229,7 +259,7 @@ summary .row{gap:12px}
    <p id="serialMsg" class="msg" role="status">Web Serial · 31,250 baud</p>
   </div>
   <div><h2>MIDI output</h2>
-   <p>Choose a destination to send the same channel 2 controls from the pad, keys or V4. Map CC7 to level and CC18 to pitch in your receiver. These are controller messages only.</p>
+   <p>Choose a destination to send the same channel 2 controls from tilt, the pad, keys or V4. Map CC7 to level and CC18 to pitch in your receiver. These are controller messages only.</p>
    <div class="row"><button id="midi">Enable MIDI</button><select id="destination" aria-label="MIDI destination" disabled><option value="">No output</option></select></div>
    <p id="midiMsg" class="msg" role="status">Web MIDI · existing outputs only</p>
   </div>
@@ -262,7 +292,7 @@ function indicate(){
  $('note').textContent=nameOf(n);
  $('hz').textContent=freq(note).toFixed(2);
  $('state').classList.toggle('lit',playing);
- $('status').textContent=playing ? (owner==='usb'?'V4 input':'Playing') : 'Ready';
+ $('status').textContent=playing ? (owner==='usb'?'V4 input':owner==='tilt'?'Tilt':'Playing') : 'Ready';
  const barCount=playing?Math.round(level*18*Number($('volume').value)/100):0;
  Array.from($('bars').children).forEach((b,i)=>b.classList.toggle('on',i<barCount));
  buttons.forEach((b,i)=>b.classList.toggle('down',playing && n===12*(octave+1)+i));
@@ -290,7 +320,7 @@ function sound(n,v,source){
  if(!ensureAudio())return;
  const first=!playing;
  owner=source;
- note=snap && source==='pad' ? Math.round(n):n;
+ note=snap && (source==='pad'||source==='tilt') ? Math.round(n):n;
  level=clamp(v);
  const t=ctx.currentTime;
  osc.frequency.setTargetAtTime(freq(note),t,first ? .002 : Math.max(.001,Number($('glide').value)/3000));
@@ -308,12 +338,173 @@ function release(){
  playing=false;owner=null;pointer=null;
  indicate();
 }
+
+// Tilt is a separate monophonic input. Sensor listeners exist only during
+// an explicit session, and a late permission response cannot restart one.
+const tiltButton=$('tilt'), tiltInfo=$('tiltInfo'), tiltHelp=tiltInfo.textContent;
+const mobile=matchMedia('(any-pointer:coarse),(max-width:900px)');
+const rad=Math.PI/180;
+let tiltSession=null;
+function stopTilt(message=tiltHelp){
+ const s=tiltSession;
+ if(!s)return;
+ tiltSession=null;
+ window.removeEventListener('devicemotion',motionEvent);
+ window.removeEventListener('deviceorientation',orientationEvent);
+ clearTimeout(s.wait); clearTimeout(s.fallback); clearTimeout(s.calibration);
+ clearInterval(s.guard); cancelAnimationFrame(s.frame);
+ if(owner==='tilt')release();
+ tiltButton.textContent='Enable tilt';
+ tiltButton.setAttribute('aria-pressed','false');
+ $('motion').classList.remove('on');
+ $('tiltTools').hidden=true;
+ $('axis').textContent='';
+ tiltInfo.textContent=message;
+}
+function screenAngle(){
+ return (Number(screen.orientation?.angle??window.orientation??0)+360)%360;
+}
+function centerTilt(s){
+ if(owner==='tilt')release();
+ clearTimeout(s.calibration);
+ s.ready=false;s.sounding=false;
+ $('axis').textContent='';
+ tiltInfo.textContent='Hold steady with the screen facing up…';
+ s.calibration=setTimeout(()=>{
+  if(tiltSession!==s||!s.vector)return;
+  // Some phones report the opposite sign for gravity. Use the initial
+  // face-up position to select one convention for the entire gesture.
+  s.sign=s.vector[2]<0?-1:1;
+  const [x,y,z]=s.vector.map(v=>v*s.sign);
+  if(z<.22){
+   tiltInfo.textContent='Hold the screen closer to flat, then tap Recenter.';
+   return;
+  }
+  s.origin=[x,y,z];
+  const len=Math.hypot(x,z);
+  s.right=[z/len,0,-x/len];
+  s.up=[-x*y/len,len,-z*y/len];
+  s.ready=true;
+  tiltInfo.textContent='Tilt to start. Lower the right edge for higher notes. Raise the top edge for volume.';
+  $('axis').textContent='Pitch 0°  ·  Level 0°';
+ },350);
+}
+function updateTilt(s){
+ s.frame=0;
+ if(tiltSession!==s||!s.ready)return;
+ const dot=b=>s.sign*(s.vector[0]*b[0]+s.vector[1]*b[1]+s.vector[2]*b[2]);
+ const z=Math.max(.001,dot(s.origin));
+ const dx=-Math.atan2(dot(s.right),z)/rad,dy=Math.atan2(dot(s.up),z)/rad;
+ const range=Number($('sensitivity').value);
+ const bend=a=>Math.sign(a)*clamp((Math.abs(a)-1.2)/(range-1.2));
+ const angle=a=>(Math.round(a)>0?'+':'')+Math.round(a)+'°';
+ $('axis').textContent='Pitch '+angle(dx)+'  ·  Level '+angle(dy);
+ if(!s.sounding){
+  if(Math.max(Math.abs(dx),Math.abs(dy))<3)return;
+  s.sounding=true;
+  tiltInfo.textContent='Left / right changes pitch. Raise the top edge to get louder. Tap Recenter to reset.';
+ }
+ // Two octaves around A4. Reuse the same glide, gain, snap and MIDI paths as touch.
+ sound(69+12*bend(dx),.5+.5*bend(dy),'tilt');
+}
+function vector(x,y,z){
+ const s=tiltSession;
+ if(!s||!s.listening)return;
+ const angle=screenAngle();
+ const magnitude=Math.hypot(x,y,z);
+ if(!Number.isFinite(magnitude)||magnitude<.01)return;
+ const a=angle*rad,c=Math.cos(a),b=Math.sin(a);
+ const next=[(x*c-y*b)/magnitude,(x*b+y*c)/magnitude,z/magnitude];
+ const now=performance.now();
+ if(!s.vector||s.angle!==angle){
+  clearTimeout(s.wait);
+  s.angle=angle;
+  s.vector=next;
+  $('tiltTools').hidden=false;
+  tiltButton.textContent='Stop tilt';
+  centerTilt(s);
+ }else{
+  const alpha=1-Math.exp(-Math.max(1,now-s.last)/65);
+  const smooth=s.vector.map((v,i)=>v+alpha*(next[i]-v));
+  const norm=Math.hypot(...smooth);
+  if(norm>.001)s.vector=smooth.map(v=>v/norm);
+ }
+ s.last=now;
+ if(!s.frame)s.frame=requestAnimationFrame(()=>updateTilt(s));
+}
+function motionEvent(e){
+ const s=tiltSession,a=e.accelerationIncludingGravity;
+ if(!s||(s.orientationOnly&&s.vector)||!a||![a.x,a.y,a.z].every(Number.isFinite))return;
+ const magnitude=Math.hypot(a.x,a.y,a.z);
+ if(magnitude<5||magnitude>15)return;
+ if(!s.motion){
+  s.motion=true;s.orientationOnly=false;clearTimeout(s.fallback);
+  window.removeEventListener('deviceorientation',orientationEvent);
+ }
+ vector(a.x,a.y,a.z);
+}
+function orientationEvent(e){
+ const s=tiltSession;
+ if(!s||s.motion||!Number.isFinite(e.beta)||!Number.isFinite(e.gamma))return;
+ // Recover the gravity direction from tilt angles. No compass is needed.
+ const b=e.beta*rad,g=e.gamma*rad;
+ s.alt=[-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)];
+ if(s.orientationOnly)vector(...s.alt);
+}
+$('centre').onclick=()=>{if(tiltSession?.vector)centerTilt(tiltSession)};
+$('sensitivity').onchange=()=>{if(tiltSession?.ready)updateTilt(tiltSession)};
+mobile.addEventListener?.('change',()=>{if(!mobile.matches)stopTilt()});
+tiltButton.onclick=async()=>{
+ if(tiltSession){stopTilt();return}
+ if(reader||serialPort){tiltInfo.textContent='Disconnect USB before starting tilt.';return}
+ const motion=window.DeviceMotionEvent,orientation=window.DeviceOrientationEvent;
+ if(!window.isSecureContext||(!motion&&!orientation)){
+  tiltInfo.textContent='Motion sensors are unavailable here. Open the HTTPS page on a phone, or use the pad.';
+  return;
+ }
+ if(pointer!==null)return;
+ release();
+ const s=tiltSession={};
+ tiltButton.setAttribute('aria-pressed','true');
+ tiltButton.textContent='Cancel';
+ $('motion').classList.add('on');
+ tiltInfo.textContent='Allow motion access when prompted. Sensor readings stay on this device.';
+ try{
+  if(!ensureAudio()){stopTilt();return}
+  // The permission request and starting Web Audio must share this button gesture.
+  const api=motion?.requestPermission?motion:orientation;
+  if(api?.requestPermission){
+   const result=await api.requestPermission();
+   if(tiltSession!==s)return;
+   if(result!=='granted'){stopTilt('Motion access was denied. Allow motion in the browser settings or play with touch.');return}
+  }
+  if(document.hidden){stopTilt();return}
+  s.listening=true;
+  tiltInfo.textContent='Waiting for motion. Hold the phone steady with its screen facing up.';
+  window.addEventListener('devicemotion',motionEvent);
+  window.addEventListener('deviceorientation',orientationEvent);
+  s.fallback=setTimeout(()=>{
+   if(tiltSession!==s||s.motion)return;
+   s.orientationOnly=true;
+   if(s.alt)vector(...s.alt);
+  },700);
+  s.wait=setTimeout(()=>{
+   if(tiltSession===s&&!s.vector)stopTilt('No motion data received. Check motion permissions or use the touch pad.');
+  },5000);
+  s.guard=setInterval(()=>{
+   if(s.motion&&s.last&&performance.now()-s.last>2500)stopTilt('Motion updates stopped. Tap Enable tilt to reconnect.');
+  },500);
+ }catch{
+  if(tiltSession===s)stopTilt('Could not start motion input. Check browser permissions or play with touch.');
+ }
+};
 function stop(){
+ stopTilt();
  release();
  if(reader)reader.cancel().catch(()=>{});
 }
 $('stop').onclick=stop;
-window.addEventListener('blur',()=>{if(owner!=='usb')release()});
+window.addEventListener('blur',()=>{if(tiltSession?.listening)stopTilt();if(owner!=='usb')release()});
 window.addEventListener('pagehide',stop);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 for(const id of ['volume','glide']){
@@ -334,13 +525,14 @@ document.querySelectorAll('[data-wave]').forEach(b=>b.onclick=()=>{
 });
 $('snap').onclick=()=>{
  snap=!snap;$('snap').setAttribute('aria-pressed',snap);
- if(snap && owner==='pad') sound(note,level,'pad');
+ if(snap && (owner==='pad'||owner==='tilt')) sound(note,level,owner);
 };
 function keySound(index,source){
+ stopTilt();
  sound(12*(octave+1)+index,.75,source);
 }
 function changeOctave(delta){
- if(owner!=='usb')release();
+ if(owner!=='usb'&&owner!=='tilt')release();
  octave=Math.max(3,Math.min(5,octave+delta));
  $('octave').textContent='C'+octave;
  $('lower').disabled=octave===3;
@@ -382,6 +574,7 @@ function gesture(el,e){
 for(const el of [pad,keys]){
  el.onpointerdown=e=>{
   if(e.button!==0||pointer!==null)return;
+  stopTilt();
   e.preventDefault();el.setPointerCapture(e.pointerId);pointer=e.pointerId;
   gesture(el,e);
  };
@@ -491,6 +684,7 @@ const serial=$('serial');
 if(!navigator.serial){serial.disabled=true;$('serialMsg').textContent='Web Serial unavailable. Try desktop Chrome or Edge over HTTPS.'}
 serial.onclick=async()=>{
  if(reader){stop();return}
+ stopTilt();
  serial.disabled=true;
  let msg='Serial port closed.';
  try {
