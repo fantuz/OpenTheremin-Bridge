@@ -17,7 +17,7 @@ for terminal use and troubleshooting.
 
 [Play the phone theremin](https://fantuz.github.io/OpenTheremin-Bridge/) · [Phone and desktop pairing](#phone-theremin)
 
-[Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.2.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
+[V4 web controller and USB monitor](https://fantuznet.github.io/OpenTheremin_V4_with_MIDI/) · [Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.2.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
 
 ## Downloads
 
@@ -173,6 +173,27 @@ Use Ctrl+C to stop before switching routes. Without either output option,
 the CLI looks for an existing `Theremin OUT` port. Omit `--monitor decoded`
 for normal use. If MIDI discovery times out, `list` still prints serial
 ports. [Troubleshoot the selected route](docs/windows-midi-services.md#troubleshooting).
+
+## Two Theremins with separate Bridge processes
+
+Each running Bridge currently handles one board. For two V4s, run `list`
+and identify each serial port by connecting one board at a time. In loopMIDI,
+create two ports named `V4 Left` and `V4 Right`. Run the first command in one
+PowerShell window and the second in another. Substitute your actual COM ports.
+
+```powershell
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "V4 Left"
+.\opentheremin-bridge.exe run --serial COM12 --baud 31250 --midi-out "V4 Right"
+```
+
+Select both inputs in the receiving app and map each separately. Keep the
+destinations distinct when both boards use the default channel 2. Sharing
+one destination requires a backend that accepts multiple clients, separate
+MIDI channels and separate mappings. Otherwise, one board's controls or panic
+messages can affect the other. Close any browser USB monitor first.
+
+This workaround still needs a two-board hardware test. [Issue #10](https://github.com/fantuz/OpenTheremin-Bridge/issues/10)
+tracks independent routes and reconnection within one process.
 
 ## Firmware compatibility
 
