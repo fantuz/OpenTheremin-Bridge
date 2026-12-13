@@ -28,6 +28,7 @@ struct Script {
 struct FakeBackend {
     script: Rc<Script>,
     delays: Vec<Duration>,
+    virtual_connected: bool,
 }
 
 impl FakeBackend {
@@ -40,6 +41,7 @@ impl FakeBackend {
                 output: RefCell::default(),
             }),
             delays: Vec::new(),
+            virtual_connected: false,
         }
     }
 
@@ -105,14 +107,15 @@ impl Backend for FakeBackend {
         Ok(selector.to_owned())
     }
 
-    fn connect_midi(&mut self, selector: &str) -> Result<(Output, String)> {
+    fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Output, String)> {
         let mut steps = self.script.steps.borrow_mut();
         if matches!(steps.front(), Some(MidiMissing)) {
             steps.pop_front();
             bail!("MIDI endpoint unavailable");
         }
         self.script.output.borrow_mut().push(Vec::new());
-        Ok((Output(Rc::clone(&self.script)), selector.to_owned()))
+        self.virtual_connected = matches!(target, MidiTarget::Virtual(_));
+        Ok((Output(Rc::clone(&self.script)), target.name().to_owned()))
     }
 
     fn open_serial(&mut self, config: &BridgeConfig, name: &str) -> Result<SerialInput> {
@@ -130,12 +133,9 @@ impl Backend for FakeBackend {
     }
 
     fn wait(&mut self, delay: Duration, stop: &AtomicBool) {
-        // Only the backend and test driver should still own the script.
-        assert_eq!(
-            Rc::strong_count(&self.script),
-            2,
-            "handle held during backoff"
-        );
+        // Only a healthy virtual source can survive serial backoff.
+        let owners = Rc::strong_count(&self.script);
+        assert!(owners == 2 || (self.virtual_connected && owners == 3));
         self.delays.push(delay);
         self.script.now.set(self.now() + delay);
         if matches!(self.script.steps.borrow().front(), Some(Stop)) {
@@ -159,6 +159,108 @@ fn config() -> BridgeConfig {
         reconnect: true,
         max_sysex_len: 128,
     }
+}
+
+#[test]
+fn controller_values_keep_all_sixteen_channels_including_running_status() {
+    let mut backend = FakeBackend::new([
+        Bytes(&[
+            0xB0, 7, 0, 18, 1, 0xB1, 7, 2, 18, 3, 0xB2, 7, 4, 18, 5, 0xB3, 7, 6, 18, 7,
+        ]),
+        Bytes(&[
+            0xB4, 7, 8, 18, 9, 0xB5, 7, 10, 18, 11, 0xB6, 7, 12, 18, 13, 0xB7, 7, 14, 18, 15,
+        ]),
+        Bytes(&[
+            0xB8, 7, 16, 18, 17, 0xB9, 7, 18, 18, 19, 0xBA, 7, 20, 18, 21, 0xBB, 7, 22, 18, 23,
+        ]),
+        Bytes(&[
+            0xBC, 7, 24, 18, 25, 0xBD, 7, 26, 18, 27, 0xBE, 7, 28, 18, 29, 0xBF, 7, 30, 18, 31,
+        ]),
+        Stop,
+    ]);
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(stats.forwarded_messages, 32);
+    assert_eq!(stats.parser.running_status_messages, 16);
+    let output = backend.script.output.borrow();
+    for channel in 0_u8..16 {
+        let index = usize::from(channel) * 2;
+        assert_eq!(output[0][index], [0xB0 | channel, 7, channel * 2]);
+        assert_eq!(output[0][index + 1], [0xB0 | channel, 18, channel * 2 + 1]);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn virtual_config() -> BridgeConfig {
+    BridgeConfig {
+        midi_output_selector: MidiTarget::Virtual(DEFAULT_VIRTUAL_PORT_NAME.into()),
+        ..config()
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn virtual_source_keeps_subscribers_and_releases_notes_across_serial_loss() {
+    let mut backend = FakeBackend::new([
+        SerialBusy,
+        Bytes(&[0x91, 60, 70, 0xB1, 64, 127, 0xB1, 18]),
+        Unplug,
+        Bytes(&[12, 0xBF, 18, 46]),
+        Stop,
+    ]);
+    let stats = backend.run(&virtual_config()).unwrap();
+    assert_eq!(stats.reconnects, 2);
+    assert_eq!(stats.forwarded_messages, 3);
+    assert_eq!(stats.parser.truncated_messages, 1);
+    let output = backend.script.output.borrow();
+    assert_eq!(output.len(), 1);
+    assert_eq!(output[0][0..2], [[0x91, 60, 70], [0xB1, 64, 127]]);
+    assert_eq!(output[0].len(), 5);
+    assert!(output[0][2..4].contains(&vec![0x81, 60, 0]));
+    assert!(output[0][2..4].contains(&vec![0xB1, 64, 0]));
+    assert_eq!(output[0][4], [0xBF, 18, 46]);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn virtual_source_is_recreated_after_midi_failure_without_replay() {
+    let mut backend = FakeBackend::new([
+        MidiMissing,
+        Bytes(&[0xB1, 7, 80]),
+        FailSend,
+        Bytes(&[0xB1, 18, 10]),
+        Stop,
+    ]);
+    let stats = backend.run(&virtual_config()).unwrap();
+    assert_eq!(stats.output_errors, 1);
+    assert_eq!(stats.reconnects, 2);
+    let output = backend.script.output.borrow();
+    assert_eq!(output.len(), 2);
+    assert!(output[0].is_empty());
+    assert_eq!(output[1], [[0xB1, 18, 10]]);
+}
+
+#[test]
+fn virtual_target_validation_is_separate_from_existing_destination_names() {
+    let validate = |name: &str| {
+        validate_config(&BridgeConfig {
+            midi_output_selector: MidiTarget::Virtual(name.into()),
+            ..config()
+        })
+    };
+    for invalid in ["", "  ", "a\0b", "a\nb", &"ü".repeat(32)] {
+        assert!(validate(invalid).is_err());
+    }
+    assert_eq!(
+        validate(&"x".repeat(63)).is_ok(),
+        cfg!(any(target_os = "macos", target_os = "linux"))
+    );
+    assert!(
+        validate_config(&BridgeConfig {
+            midi_output_selector: MidiTarget::Existing(DEFAULT_VIRTUAL_PORT_NAME.into()),
+            ..config()
+        })
+        .is_ok()
+    );
 }
 
 #[test]

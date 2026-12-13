@@ -10,13 +10,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use opentheremin_bridge::ports::{midi_output_names, serial_ports};
 use opentheremin_bridge::runtime::{
-    BridgeConfig, BridgeEvent, BridgeStats, DtrMode, MessageProfile, MonitorMode, describe_message,
-    hex_bytes, run_bridge_with_events,
+    BridgeConfig, BridgeEvent, BridgeStats, DtrMode, MessageProfile, MidiTarget, MonitorMode,
+    describe_message, hex_bytes, run_bridge_with_events,
 };
 use serde::{Deserialize, Serialize};
 
 pub(super) const DISCOVER_COMMAND: &str = "--internal-discover";
 pub(super) const RUN_COMMAND: &str = "--internal-forward";
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) const RUN_VIRTUAL_COMMAND: &str = "--internal-forward-virtual";
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(6);
 const STOP_TIMEOUT: Duration = Duration::from_millis(750);
@@ -60,12 +62,21 @@ impl Worker {
     }
 
     pub(super) fn start(serial: &str, midi: &str, mode: MonitorMode) -> Result<Self> {
+        Self::forward(RUN_COMMAND, serial, midi, mode)
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(super) fn start_virtual(serial: &str, name: &str, mode: MonitorMode) -> Result<Self> {
+        Self::forward(RUN_VIRTUAL_COMMAND, serial, name, mode)
+    }
+
+    fn forward(command: &str, serial: &str, midi: &str, mode: MonitorMode) -> Result<Self> {
         let mode = match mode {
             MonitorMode::Off => "off",
             MonitorMode::Decoded => "decoded",
             MonitorMode::Hex => "hex",
         };
-        Self::spawn(&[RUN_COMMAND, serial, midi, mode], false)
+        Self::spawn(&[command, serial, midi, mode], false)
     }
 
     fn spawn(arguments: &[&str], discovering: bool) -> Result<Self> {
@@ -344,7 +355,7 @@ fn enqueue_monitor(events: &SyncSender<String>, event: &BridgeEvent<'_>) {
     }
 }
 
-pub(super) fn run_forwarding(serial: &str, midi: &str, monitor: MonitorMode) -> Result<()> {
+pub(super) fn run_forwarding(serial: &str, midi: MidiTarget, monitor: MonitorMode) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let stop_on_close = Arc::clone(&stop);
     // The parent's pipe closes on Stop and if the GUI process exits.
@@ -358,7 +369,7 @@ pub(super) fn run_forwarding(serial: &str, midi: &str, monitor: MonitorMode) -> 
 
     let config = BridgeConfig {
         serial_selector: serial.into(),
-        midi_output_selector: midi.into(),
+        midi_output_selector: midi,
         baud: 31_250,
         dtr: DtrMode::Assert,
         monitor,

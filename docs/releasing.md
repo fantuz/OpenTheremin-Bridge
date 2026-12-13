@@ -29,7 +29,8 @@ Extract the archive, open a terminal in the extracted directory, and try
 `--version`, `--help` and `list` with the executable. The `list` command
 displays available serial ports and MIDI destinations. A headless environment
 can still list serial ports and report that MIDI outputs are unavailable.
-The `run` command requires the native MIDI backend and an accessible destination.
+The `run` command requires the native MIDI service. On macOS and Linux,
+`--virtual-midi` creates a source even if the list of destinations is empty.
 Close any serial monitor or other bridge that owns the USB serial port.
 
 The desktop app starts with its monitor off. Choose **Decoded** to see MIDI
@@ -84,9 +85,15 @@ Open the DMG, drag **OpenTheremin Bridge** into **Applications**, and open it
 from Finder. From a portable archive, run `./opentheremin-bridge-gui` from the
 extracted folder.
 
-The USB serial input and MIDI output are independent. Bridge lists existing
-CoreMIDI destinations. For a receiver on the same Mac, use the built-in
-[IAC Driver](https://support.apple.com/en-ca/guide/audio-midi-setup/ams1013/mac).
+**Direct connection without IAC**. Choose the Theremin's `/dev/cu.` path and
+**Create virtual port — OpenTheremin MIDI**. Click **Start bridge**, then
+choose **OpenTheremin MIDI** as the input in the receiving app. Use **Decoded**
+to confirm the channel and controller values. A virtual port carries all 16
+MIDI channels. Bridge preserves the channel set in the firmware.
+
+To keep an existing route through the optional
+[IAC Driver](https://support.apple.com/en-ca/guide/audio-midi-setup/ams1013/mac),
+use the following steps.
 
 1. Open **Audio MIDI Setup → Window → Show MIDI Studio**. Double-click **IAC Driver**.
 2. Check **Device is online**. Use an existing bus or add one with **+**.
@@ -108,7 +115,8 @@ If the output menu stays empty, run this command for a DMG install.
 ```
 
 `MIDI outputs` followed by `(none)` means the scan completed with no destinations.
-Recheck that the IAC bus is online and click **Apply**. If the CLI shows the
+You can still create a source. If using IAC, check the bus is online and
+click **Apply**. If the CLI shows the
 bus but the GUI does not, refresh the GUI and record both results. A timeout
 or `MIDI outputs unavailable` indicates a discovery error. Include the full
 message and macOS version when reporting it.
@@ -117,6 +125,8 @@ From a portable archive, run the following in the extracted directory.
 
 ```sh
 ./opentheremin-bridge list
+./opentheremin-bridge run --serial /dev/cu.usbserial-1234 --virtual-midi --monitor decoded
+# Alternative for a configured IAC bus
 ./opentheremin-bridge run --serial /dev/cu.usbserial-1234 --baud 31250 --midi-out "IAC Driver Theremin" --monitor decoded
 ```
 
@@ -132,11 +142,10 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.2.2_amd64.deb
+sudo apt install ./opentheremin-bridge_0.3.0_amd64.deb
 ```
 
-Open a receiving ALSA Sequencer app or MIDI destination before starting the
-bridge. The system must provide ALSA Sequencer access, normally through
+The system must provide ALSA Sequencer access, normally through
 `/dev/snd/seq`. If the serial port reports permission denied, check its device
 permissions. On Ubuntu the device is often assigned to `dialout` and a group
 change takes effect after signing out and back in. Use the bridge as your
@@ -144,15 +153,18 @@ normal user.
 
 Launch **OpenTheremin Bridge** from the application menu, or run
 `./opentheremin-bridge-gui` from the portable archive. Select the serial device
-and the receiving ALSA destination.
+and **Create virtual port — OpenTheremin MIDI**. Start Bridge, then connect
+your receiving app to this source. ALSA may also display the client name
+and numeric address. You can still select an existing ALSA destination.
 
 ```sh
 ./opentheremin-bridge list
-./opentheremin-bridge run --serial /dev/ttyUSB0 --baud 31250 --midi-out "Your ALSA destination" --monitor decoded
+./opentheremin-bridge run --serial /dev/ttyUSB0 --virtual-midi --monitor decoded
 ```
 
-Substitute your own port and destination names. To inspect Sequencer ports
-separately, use `aconnect -o` from the optional `alsa-utils` package.
+Substitute your own serial path. To inspect Sequencer ports separately, use
+`aconnect -l` from the optional `alsa-utils` package. If you already have a
+destination, replace `--virtual-midi` with `--midi-out "Your ALSA destination"`.
 
 ## Build candidates and publish
 

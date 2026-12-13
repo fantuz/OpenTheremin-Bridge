@@ -20,9 +20,12 @@ mod session_tests;
 #[cfg(test)]
 #[path = "../tests/fixtures/uart_contract.rs"]
 mod uart_contract;
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod virtual_midi;
 
 const MIDI_CLIENT_NAME: &str = "OpenTheremin Bridge";
 const MIDI_CONNECTION_NAME: &str = "OpenTheremin serial input";
+pub const DEFAULT_VIRTUAL_PORT_NAME: &str = "OpenTheremin MIDI";
 const INITIAL_RECONNECT_DELAY: Duration = Duration::from_millis(250);
 const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(5);
 
@@ -59,10 +62,38 @@ impl DtrMode {
     }
 }
 
+/// A destination owned by the receiving software, or a source owned by Bridge.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MidiTarget {
+    Existing(String),
+    Virtual(String),
+}
+
+impl MidiTarget {
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Existing(name) | Self::Virtual(name) => name,
+        }
+    }
+}
+
+impl From<String> for MidiTarget {
+    fn from(name: String) -> Self {
+        Self::Existing(name)
+    }
+}
+
+impl From<&str> for MidiTarget {
+    fn from(name: &str) -> Self {
+        Self::Existing(name.to_owned())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct BridgeConfig {
     pub serial_selector: String,
-    pub midi_output_selector: String,
+    pub midi_output_selector: MidiTarget,
     pub baud: u32,
     pub dtr: DtrMode,
     pub monitor: MonitorMode,
@@ -155,11 +186,16 @@ pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStat
         &mut NativeBackend(PortMatch::Selector),
         |event| match event {
             BridgeEvent::Connecting => {}
-            BridgeEvent::Connected { serial, midi } => eprintln!(
-                "connected: {serial} at {} baud (DTR {}) -> MIDI output {midi:?}",
-                config.baud,
-                config.dtr.label()
-            ),
+            BridgeEvent::Connected { serial, midi } => {
+                eprintln!(
+                    "connected: {serial} at {} baud (DTR {}) -> MIDI output {midi:?}",
+                    config.baud,
+                    config.dtr.label()
+                );
+                if matches!(config.midi_output_selector, MidiTarget::Virtual(_)) {
+                    eprintln!("Select {midi:?} as the MIDI input in your receiving app.");
+                }
+            }
             BridgeEvent::Retrying { error, delay } => eprintln!(
                 "bridge disconnected: {error:#}; retrying in {:.2}s",
                 delay.as_secs_f64()
@@ -250,7 +286,7 @@ trait Backend {
     type Midi: MidiSink;
 
     fn serial_name(&self, selector: &str) -> Result<String>;
-    fn connect_midi(&mut self, selector: &str) -> Result<(Self::Midi, String)>;
+    fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Self::Midi, String)>;
     fn open_serial(&mut self, config: &BridgeConfig, name: &str) -> Result<Self::Serial>;
     fn now(&self) -> Instant;
     fn wait(&mut self, delay: Duration, stop: &AtomicBool);
@@ -276,8 +312,11 @@ impl Backend for NativeBackend {
         }
     }
 
-    fn connect_midi(&mut self, selector: &str) -> Result<(Self::Midi, String)> {
-        connect_midi_output(selector, self.0)
+    fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Self::Midi, String)> {
+        match target {
+            MidiTarget::Existing(selector) => connect_midi_output(selector, self.0),
+            MidiTarget::Virtual(name) => Ok((create_virtual_output(name)?, name.clone())),
+        }
     }
 
     fn open_serial(&mut self, config: &BridgeConfig, name: &str) -> Result<Self::Serial> {
@@ -303,19 +342,30 @@ fn run_bridge_reporting(
 
     let mut stats = BridgeStats::default();
     let mut reconnect_delay = INITIAL_RECONNECT_DELAY;
+    let mut output = None;
 
     while !stop.load(Ordering::Relaxed) {
         stats.sessions = stats.sessions.saturating_add(1);
         report(BridgeEvent::Connecting);
         let mut connected = false;
-        match run_session(
+        let errors_before = stats.output_errors;
+        let result = run_session(
             config,
             stop,
             &mut stats,
             &mut connected,
+            &mut output,
             backend,
             &mut report,
-        ) {
+        );
+        // Keep subscribers attached across USB-only interruptions. External
+        // destinations and failed sources must be reopened on the next attempt.
+        if matches!(config.midi_output_selector, MidiTarget::Existing(_))
+            || stats.output_errors != errors_before
+        {
+            output = None;
+        }
+        match result {
             Ok(()) => break,
             Err(error) if config.reconnect && !stop.load(Ordering::Relaxed) => {
                 if connected {
@@ -337,6 +387,19 @@ fn run_bridge_reporting(
 }
 
 fn validate_config(config: &BridgeConfig) -> Result<()> {
+    if let MidiTarget::Virtual(name) = &config.midi_output_selector {
+        if !cfg!(any(target_os = "macos", target_os = "linux")) {
+            bail!(
+                "Virtual MIDI sources require macOS or Linux. Select an existing MIDI output instead."
+            );
+        }
+        // Keep names within ALSA's 64-byte buffer, including the terminator.
+        if name.trim().is_empty() || name.len() > 63 || name.chars().any(char::is_control) {
+            bail!(
+                "Use a nonblank virtual MIDI port name of up to 63 bytes without control characters"
+            );
+        }
+    }
     if config.baud == 0 {
         bail!("serial baud must be greater than zero");
     }
@@ -349,24 +412,28 @@ fn validate_config(config: &BridgeConfig) -> Result<()> {
     Ok(())
 }
 
-fn run_session(
+fn run_session<B: Backend>(
     config: &BridgeConfig,
     stop: &AtomicBool,
     stats: &mut BridgeStats,
     connected: &mut bool,
-    backend: &mut impl Backend,
+    output: &mut Option<(B::Midi, String)>,
+    backend: &mut B,
     report: &mut impl FnMut(BridgeEvent<'_>),
 ) -> Result<()> {
     let serial_name = backend
         .serial_name(&config.serial_selector)
         .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
-    let (mut midi, midi_name) = backend.connect_midi(&config.midi_output_selector)?;
+    let (midi, midi_name) = match output {
+        Some(connection) => connection,
+        None => output.insert(backend.connect_midi(&config.midi_output_selector)?),
+    };
     let mut serial = backend.open_serial(config, &serial_name)?;
     *connected = true;
 
     report(BridgeEvent::Connected {
         serial: &serial_name,
-        midi: &midi_name,
+        midi: midi_name,
     });
     if !config.startup_grace.is_zero() {
         eprintln!(
@@ -448,7 +515,7 @@ fn run_session(
 
     parser.reset_stream();
     stats.absorb_parser(parser.stats());
-    active.release(&mut midi, stats);
+    active.release(midi, stats);
     session_result
 }
 
@@ -470,6 +537,21 @@ fn open_serial(
     builder
         .open()
         .with_context(|| format!("could not open {serial_name} at {} baud", config.baud))
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn create_virtual_output(name: &str) -> Result<MidiOutputConnection> {
+    use midir::ext::VirtualOutput as _;
+
+    MidiOutput::new(MIDI_CLIENT_NAME)
+        .context("could not open the native MIDI service for a virtual port")?
+        .create_virtual(name)
+        .map_err(|error| anyhow!("could not create virtual MIDI source {name:?}: {error}"))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn create_virtual_output(_name: &str) -> Result<MidiOutputConnection> {
+    bail!("This platform requires an existing MIDI destination")
 }
 
 fn connect_midi_output(

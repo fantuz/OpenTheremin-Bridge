@@ -27,7 +27,9 @@ fixed-size serial read -> MIDI stream parser -> selected MIDI output
                                loopMIDI -> MIDI-OX / rekordbox
 ```
 
-The worker owns the COM/TTY handle and MIDI connection for one session.
+The worker opens the serial handle for each session. An existing MIDI
+destination is also reopened per session. A virtual MIDI source belongs to
+the worker across serial sessions so subscribers keep their connections.
 The session reads from `std::io::Read` and sends complete messages through
 `MidiSink`. The native backend opens `serialport` and `midir` devices. Tests
 substitute scripted endpoints and a simulated clock in the same session loop.
@@ -58,13 +60,22 @@ rewrite controller values.
 
 ## Reconnection and identity
 
-Each connection attempt enumerates current endpoints. Explicit selections use
+Each attempt resolves the serial input and any existing destination. Explicit selections use
 case-insensitive exact names before unique substrings; `auto` accepts exactly
 one CH340-like serial candidate and refuses to guess otherwise. A renamed COM
 port must be selected again. A disconnect closes the old handle, resets partial
 parser state and enters bounded exponential backoff. Once a session has opened,
 the next disconnect restarts at the short backoff. Reconnection never replays
 an incomplete message.
+
+`MidiTarget::Virtual` publishes a native source with `midir` and skips
+destination lookup. It is distinct from an existing endpoint even if their
+names match. The CLI defaults to the existing `Theremin OUT` destination for
+compatibility. The GUI offers a source after successful MIDI discovery.
+On serial loss, cleanup goes to the same subscribers, then the parser and
+note state reset. A failed MIDI send, including during cleanup, invalidates
+the source. The next attempt creates a new one. On Stop the worker drops it.
+No subscriber count is available from this send path.
 
 Opening an Arduino-style port can toggle DTR and reset the device. The runtime
 therefore makes DTR policy explicit. It defaults to asserted, matching common
@@ -130,8 +141,8 @@ tail latency measured on real hardware.
 | Platform | MIDI API | Virtual endpoint strategy |
 | --- | --- | --- |
 | Windows baseline | WinMM through `midir` | User supplies loopMIDI endpoint |
-| macOS roadmap | CoreMIDI | Existing IAC first; later application-owned source |
-| Linux roadmap | ALSA Sequencer | Existing destination first; later application-owned source |
+| macOS | CoreMIDI | Bridge source or existing destination such as IAC |
+| Linux | ALSA Sequencer | Bridge source or existing destination |
 | Windows 11 roadmap | Windows MIDI Services | Optional app-owned virtual endpoint |
 
 A future Windows MIDI Services backend can implement the same sink interface.

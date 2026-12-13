@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, ensure};
 use eframe::egui;
-use opentheremin_bridge::runtime::MonitorMode;
+use opentheremin_bridge::runtime::{DEFAULT_VIRTUAL_PORT_NAME, MidiTarget, MonitorMode};
 
 use super::worker::{Event, Worker};
 
@@ -28,7 +28,7 @@ struct BridgeWindow {
     phase: Phase,
     worker: Option<Worker>,
     serial: Vec<(String, bool)>,
-    midi: Vec<String>,
+    midi: Vec<MidiTarget>,
     serial_selection: Option<usize>,
     midi_selection: Option<usize>,
     monitor: MonitorMode,
@@ -109,7 +109,11 @@ impl BridgeWindow {
         self.forwarded = 0;
         self.output_errors = 0;
         self.monitor_lines.clear();
-        let worker = Worker::start(&self.serial[serial].0, &self.midi[midi], self.monitor);
+        let serial = &self.serial[serial].0;
+        let worker = match &self.midi[midi] {
+            MidiTarget::Existing(name) => Worker::start(serial, name, self.monitor),
+            MidiTarget::Virtual(name) => Worker::start_virtual(serial, name, self.monitor),
+        };
         self.launch(worker, Phase::Connecting);
     }
 
@@ -146,6 +150,12 @@ impl BridgeWindow {
                 }
                 Event::Status(status) => {
                     self.status = status;
+                    if self.phase == Phase::Discovering {
+                        // A failed probe may have reported serial ports but no MIDI list.
+                        // Only offer virtual routing after the backend initializes.
+                        self.midi.clear();
+                        self.midi_selection = None;
+                    }
                     if matches!(self.phase, Phase::Connecting | Phase::Connected) {
                         self.phase = Phase::Reconnecting;
                     }
@@ -176,18 +186,32 @@ impl BridgeWindow {
                 let (index, _) = candidates.next()?;
                 candidates.next().is_none().then_some(index)
             });
+        let mut targets = vec![MidiTarget::Virtual(DEFAULT_VIRTUAL_PORT_NAME.to_owned())];
+        targets.extend(midi.into_iter().map(MidiTarget::Existing));
         self.midi_selection = self
             .midi_selection
             .and_then(|index| self.midi.get(index))
-            .and_then(|name| midi.iter().position(|candidate| candidate == name));
+            .and_then(|target| targets.iter().position(|candidate| candidate == target))
+            .or_else(|| (targets.len() == 1).then_some(0));
         self.serial = serial;
-        self.midi = midi;
+        self.midi = targets;
+    }
+
+    fn virtual_selected(&self) -> bool {
+        matches!(
+            self.midi_selection.and_then(|index| self.midi.get(index)),
+            Some(MidiTarget::Virtual(_))
+        )
     }
 
     fn status(&self) -> (&'static str, &str) {
         let (status, detail) = match self.phase {
             Phase::Discovering => ("Finding ports…", ""),
             Phase::Connecting => ("Connecting…", ""),
+            Phase::Connected if self.virtual_selected() => (
+                "Connected",
+                "Select OpenTheremin MIDI as the input in your receiving app.",
+            ),
             Phase::Connected => ("Connected", "Move a hand near either antenna to send MIDI."),
             Phase::Reconnecting => ("Reconnecting…", ""),
             Phase::Stopping => ("Stopping…", ""),
@@ -196,14 +220,17 @@ impl BridgeWindow {
                 "No serial input found",
                 "Connect the Theremin by USB, then select Refresh ports.",
             ),
-            Phase::Idle if self.midi.is_empty() => ("No MIDI output found", midi_hint()),
             Phase::Idle if self.serial_selection.is_none() => (
                 "Select a serial input",
                 "Choose the USB serial device assigned to your Theremin.",
             ),
             Phase::Idle if self.midi_selection.is_none() => (
                 "Select a MIDI output",
-                "Choose the destination your receiving app uses as its MIDI input.",
+                "Create a virtual port for another app, or choose an existing destination.",
+            ),
+            Phase::Idle if self.virtual_selected() => (
+                "Ready",
+                "Start the bridge, then select OpenTheremin MIDI as your app’s input.",
             ),
             Phase::Idle => ("Ready", ""),
         };
@@ -246,7 +273,10 @@ impl BridgeWindow {
                 "MIDI output destination",
                 self.midi.len(),
                 &mut self.midi_selection,
-                |index| self.midi[index].clone(),
+                |index| match &self.midi[index] {
+                    MidiTarget::Virtual(name) => format!("Create virtual port — {name}"),
+                    MidiTarget::Existing(name) => name.clone(),
+                },
             );
         });
         let previous_mode = self.monitor;
@@ -411,10 +441,32 @@ fn select_port(
         .labelled_by(heading.id);
 }
 
-fn midi_hint() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Audio MIDI Setup → Window → Show MIDI Studio → IAC Driver. Check “Device is online”, add a bus if needed, click Apply, then Refresh ports."
-    } else {
-        "Start an ALSA Sequencer receiver or connect a MIDI device, then refresh ports."
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_destination_list_defaults_to_a_virtual_source() {
+        let mut window = BridgeWindow::default();
+        window.set_ports(vec![("Theremin".into(), true)], vec![]);
+        assert!(window.virtual_selected());
+        assert_eq!(window.status().0, "Ready");
+        window.phase = Phase::Connected;
+        assert!(window.status().1.contains(DEFAULT_VIRTUAL_PORT_NAME));
+    }
+
+    #[test]
+    fn refresh_distinguishes_real_and_virtual_ports_even_with_the_same_name() {
+        let mut window = BridgeWindow::default();
+        let real = DEFAULT_VIRTUAL_PORT_NAME.to_owned();
+        window.set_ports(vec![], vec![real.clone()]);
+        assert_eq!(window.midi_selection, None);
+        window.midi_selection = Some(1);
+        window.set_ports(vec![], vec!["Another destination".into(), real.clone()]);
+        assert_eq!(window.midi_selection, Some(2));
+        assert!(!window.virtual_selected());
+        window.midi_selection = Some(0);
+        window.set_ports(vec![], vec![real]);
+        assert!(window.virtual_selected());
     }
 }

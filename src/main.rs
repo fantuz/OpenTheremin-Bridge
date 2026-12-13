@@ -13,7 +13,8 @@ use opentheremin_bridge::ports::{
     format_midi_outputs, format_serial_ports, midi_output_names, serial_ports,
 };
 use opentheremin_bridge::runtime::{
-    BridgeConfig, DtrMode, MessageProfile, MonitorMode, run_bridge,
+    BridgeConfig, DEFAULT_VIRTUAL_PORT_NAME, DtrMode, MessageProfile, MidiTarget, MonitorMode,
+    run_bridge,
 };
 
 const MIDI_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
@@ -58,6 +59,11 @@ struct RunArgs {
     /// Existing native MIDI destination, normally a loopMIDI port on Windows.
     #[arg(long, default_value = "Theremin OUT")]
     midi_out: String,
+
+    /// Create a source on macOS or Linux. Select it as input in your receiving app.
+    #[arg(long, value_name = "NAME", num_args = 0..=1,
+          default_missing_value = DEFAULT_VIRTUAL_PORT_NAME, conflicts_with = "midi_out")]
+    virtual_midi: Option<String>,
 
     /// Diagnostic output mode.
     #[arg(long, value_enum, default_value_t = MonitorArg::Off)]
@@ -195,7 +201,9 @@ fn run_command(args: RunArgs) -> Result<()> {
 
     let config = BridgeConfig {
         serial_selector: args.serial,
-        midi_output_selector: args.midi_out,
+        midi_output_selector: args
+            .virtual_midi
+            .map_or_else(|| MidiTarget::Existing(args.midi_out), MidiTarget::Virtual),
         baud: args.baud,
         dtr: match args.dtr {
             DtrArg::Preserve => DtrMode::Preserve,
@@ -226,6 +234,30 @@ fn run_command(args: RunArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_port_accepts_a_default_or_custom_name_and_excludes_existing_outputs() {
+        let run = |args: &[&str]| {
+            let Command::Run(args) = Cli::try_parse_from(args).unwrap().command else {
+                panic!("expected run");
+            };
+            args
+        };
+        let existing = run(&["bridge", "run"]);
+        assert_eq!(existing.midi_out, "Theremin OUT");
+        assert!(existing.virtual_midi.is_none());
+        let default = run(&["bridge", "run", "--virtual-midi", "--monitor", "decoded"]);
+        assert_eq!(
+            default.virtual_midi.as_deref(),
+            Some(DEFAULT_VIRTUAL_PORT_NAME)
+        );
+        let custom = run(&["bridge", "run", "--virtual-midi", "Stage Left"]);
+        assert_eq!(custom.virtual_midi.as_deref(), Some("Stage Left"));
+        assert!(
+            Cli::try_parse_from(["bridge", "run", "--virtual-midi", "--midi-out", "IAC Bus 1",])
+                .is_err()
+        );
+    }
 
     fn probe_fixture(stall: bool) -> Child {
         let mut command = ProcessCommand::new(std::env::current_exe().unwrap());
