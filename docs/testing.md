@@ -76,6 +76,22 @@ seconds, endpoint loss, active-note cleanup and handle lifetimes. A separate
 GUI worker test closes the parent pipe and verifies that the child finishes
 cleanup before exit.
 
+On Windows, `cargo test --locked --lib --all-features usb_recovery` runs a
+simulated COM11 outage, including a busy driver, Stop, a failed inventory
+check and expiry of the one-minute window. The long-outage test models
+[the v0.5.0 unplug](windows-midi-services.md#live-usb-recovery-in-v050).
+It uses a simulated clock and short startup drains. The opt-in Windows
+WinMM tests also simulate a missing COM port and check that a real
+subscriber gets all 25 expected events across the early retry.
+
+For a hardware comparison, keep the same V4, USB socket, DTR setting,
+31,250 baud and 1.5 s startup grace. Keep both receivers attached.
+Alternate the published build and the candidate. Vary the unplug interval
+across short gaps, 30–40 s and more than 60 s. Log port return, successful
+open, first CC and the full CC7/CC18 sequence separately. Compare medians
+and tails over repeated runs. Verify no extra resets, input reselection,
+stray events, lost complete messages or service restarts.
+
 The [UART fixtures](../tests/fixtures/README.md) cover fresh and saved firmware
 profiles, running status and malformed startup input. Rust tests try every
 two-chunk split and compare exact messages and counters. A full session also

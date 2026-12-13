@@ -63,13 +63,36 @@ remaps the channel, CC number or value.
 
 ## Reconnection and identity
 
-Each attempt resolves the serial input and any existing destination. Explicit selections use
-case-insensitive exact names before unique substrings; `auto` accepts exactly
-one CH340-like serial candidate and refuses to guess otherwise. A renamed COM
-port must be selected again. A disconnect closes the old handle, resets partial
-parser state and enters bounded exponential backoff. Once a session has opened,
-the next disconnect restarts at the short backoff. Reconnection never replays
-an incomplete message.
+Each attempt resolves the serial input and any existing destination.
+The GUI uses exact selections. The CLI tries case-insensitive exact names
+before unique substrings. A numbered Windows COM address always requires
+an exact match, ignoring case. Selecting `COM11` can never open `COM110`.
+The `auto` selector accepts exactly one CH340-like candidate. Select the
+new address if Windows renumbers the port.
+
+A disconnect closes the old handle, resets partial parser state and enters
+bounded exponential backoff. After a successful open, the next disconnect
+restarts at the shortest delay. Reconnection never replays a partial message.
+
+### Windows USB recovery
+
+After a previously opened, explicitly numbered COM port drops, Bridge
+can check the serial inventory every 500 ms for up to one minute. These
+checks start only after a normal retry finds that exact port missing.
+They never open the serial port, toggle DTR, increment retry counters or
+send MIDI. If the name reappears, the regular connection path checks it again
+before opening. A port name identifies a Windows address. A different
+device assigned to that same address can still be selected.
+
+The ordinary delays are 250 ms, 500 ms, 1 s, 2 s, 4 s and then 5 s.
+Startup with a missing device, `auto`, partial selectors, busy ports,
+ambiguous names, enumeration errors and MIDI failures keep that schedule.
+An inconclusive check leaves the original deadline in place. The extra
+checks end after one minute. If a driver is slow or busy, reopening can
+take longer than the check interval. The default 1.5 s startup grace
+still runs after every successful open.
+
+### MIDI source lifetime
 
 `MidiTarget::Virtual` skips destination lookup. On macOS and Linux, `midir`
 creates the source. On Windows, the native host creates a temporary

@@ -11,6 +11,12 @@ enum Step {
     #[cfg(all(windows, feature = "windows-midi-services"))]
     HostFailure,
     SerialBusy,
+    #[cfg(windows)]
+    Missing,
+    #[cfg(windows)]
+    ProbeError,
+    #[cfg(windows)]
+    Visible,
     Bytes(&'static [u8]),
     Timeout,
     Unplug,
@@ -134,6 +140,29 @@ impl Backend for FakeBackend {
     type Midi = Output;
 
     fn serial_name(&self, selector: &str) -> Result<String> {
+        #[cfg(windows)]
+        {
+            let mut steps = self.script.steps.borrow_mut();
+            match steps.front() {
+                Some(Step::Missing) => {
+                    steps.pop_front();
+                    return Err(PortSelectionError::NotFound {
+                        kind: "serial port",
+                        query: selector.into(),
+                        available: vec!["COM110".into()],
+                    }
+                    .into());
+                }
+                Some(Step::ProbeError) => {
+                    steps.pop_front();
+                    bail!("could not enumerate serial ports");
+                }
+                Some(Step::Visible) => {
+                    steps.pop_front();
+                }
+                _ => {}
+            }
+        }
         Ok(selector.to_owned())
     }
 
@@ -634,4 +663,150 @@ fn panic_note_off_and_sustain_release_are_scoped_to_their_channel() {
         backend.script.output.borrow()[0][8..],
         [[0xB2, 64, 0], [0x83, 4, 0]]
     );
+}
+
+#[cfg(windows)]
+mod usb_recovery {
+    use super::*;
+    use Step::{Missing, ProbeError, Visible};
+
+    fn com11() -> BridgeConfig {
+        BridgeConfig {
+            serial_selector: "COM11".into(),
+            ..config()
+        }
+    }
+
+    #[cfg(feature = "windows-midi-services")]
+    #[test]
+    fn quiet_checks_wake_one_route_early_and_preserve_both_startup_drains() {
+        // Real trace: 34.765 s from read failure to COM11 being listed again.
+        // The simulated clock has no driver, scheduling or inventory overhead.
+        let steps = [Bytes(&[1, 2]), Bytes(&[0xB1, 7, 64]), Unplug]
+            .into_iter()
+            .chain((0..70).map(|_| Missing))
+            .chain([Visible, Bytes(&[3, 4]), Bytes(&[0xB1, 18, 88]), Stop]);
+        let mut backend = FakeBackend::new(steps);
+        let stats = backend
+            .run(&BridgeConfig {
+                serial_selector: "COM11".into(),
+                startup_grace: Duration::from_millis(10),
+                ..virtual_config()
+            })
+            .unwrap();
+        assert_eq!(
+            backend.delays.iter().sum::<Duration>(),
+            Duration::from_millis(35_250)
+        );
+        assert_eq!(stats.sessions, 12);
+        assert_eq!(stats.reconnects, 11);
+        assert_eq!(stats.startup_discarded_bytes, 4);
+        assert_eq!(stats.forwarded_messages, 2);
+        assert_eq!(stats.output_errors, 0);
+        let output = backend.script.output.borrow();
+        assert_eq!(output.len(), 1);
+        assert_eq!(output[0], [[0xB1, 7, 64], [0xB1, 18, 88]]);
+    }
+
+    #[test]
+    fn no_probes_on_cold_start_broad_selectors_busy_or_midi_failure() {
+        let expected = [250, 500, 1000, 2000, 4000, 5000].map(Duration::from_millis);
+        let mut cold =
+            FakeBackend::new([Missing, Missing, Missing, Missing, Missing, Missing, Stop]);
+        cold.run(&com11()).unwrap();
+        assert_eq!(cold.delays, expected);
+        for name in ["auto", "m11"] {
+            let mut b =
+                FakeBackend::new([Unplug, Missing, Missing, Missing, Missing, Missing, Stop]);
+            b.run(&BridgeConfig {
+                serial_selector: name.into(),
+                ..config()
+            })
+            .unwrap();
+            assert_eq!(b.delays, expected);
+        }
+        let mut b = FakeBackend::new([
+            Unplug,
+            SerialBusy,
+            SerialBusy,
+            MidiMissing,
+            ProbeError,
+            SerialBusy,
+            Stop,
+        ]);
+        b.run(&com11()).unwrap();
+        assert_eq!(b.delays, expected);
+    }
+
+    #[test]
+    fn only_a_missing_serial_address_can_trigger_inventory_checks() {
+        let midi = PortSelectionError::NotFound {
+            kind: "MIDI output",
+            query: "COM11".into(),
+            available: vec![],
+        };
+        let ambiguous = PortSelectionError::Ambiguous {
+            kind: "serial port",
+            query: "COM11".into(),
+            matches: vec!["COM11".into(), "com11".into()],
+        };
+        for error in [midi, ambiguous] {
+            assert_eq!(missing_serial_port(&error.into()), None);
+        }
+    }
+
+    #[test]
+    fn early_wake_rechecks_address_and_a_busy_driver_keeps_backoff() {
+        let mut b = FakeBackend::new([
+            Unplug, Missing, Missing, Visible, Missing, Visible, SerialBusy, Stop,
+        ]);
+        let stats = b.run(&com11()).unwrap();
+        assert_eq!(
+            b.delays,
+            [250, 500, 500, 500, 4000].map(Duration::from_millis)
+        );
+        assert_eq!(stats.reconnects, 5);
+        // Only the initial connection and the busy open reached MIDI setup.
+        assert_eq!(b.script.output.borrow().len(), 2);
+    }
+
+    #[test]
+    fn stop_during_a_probe_wait_cancels_the_pending_retry() {
+        let mut b = FakeBackend::new([Unplug, Missing, Missing, Stop]);
+        let stats = b.run(&com11()).unwrap();
+        assert_eq!(b.delays, [250, 500, 500].map(Duration::from_millis));
+        assert_eq!(stats.sessions, 3);
+        assert_eq!(b.script.output.borrow().len(), 1);
+    }
+
+    #[test]
+    fn probe_failure_falls_back_to_the_original_deadline() {
+        let mut b = FakeBackend::new([Unplug, Missing, Missing, ProbeError, Stop]);
+        let stats = b.run(&com11()).unwrap();
+        assert_eq!(b.delays, [250, 500, 500, 500].map(Duration::from_millis));
+        assert_eq!(stats.reconnects, 3);
+    }
+
+    #[test]
+    fn long_absence_reverts_to_regular_checks_without_extra_sessions() {
+        let mut b = FakeBackend::new(
+            [Unplug]
+                .into_iter()
+                .chain((0..122).map(|_| Missing))
+                .chain([Stop]),
+        );
+        let stats = b.run(&com11()).unwrap();
+        assert_eq!(b.delays[0], Duration::from_millis(250));
+        assert!(
+            b.delays[1..120]
+                .iter()
+                .all(|d| *d == Duration::from_millis(500))
+        );
+        assert_eq!(
+            b.delays[120..],
+            [3000, 5000, 5000].map(Duration::from_millis)
+        );
+        assert_eq!(stats.reconnects, 18);
+        assert_eq!(b.script.output.borrow().len(), 1);
+    }
 }
