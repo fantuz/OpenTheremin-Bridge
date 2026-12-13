@@ -19,13 +19,14 @@ for terminal use and troubleshooting.
 
 ## Downloads
 
-**v0.2.1** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
+**v0.2.2** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 
 | Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
-| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-aarch64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
-| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge_0.2.1_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz) | ALSA Sequencer |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
+| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-aarch64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
+| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
+| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge_0.2.2_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/opentheremin-bridge-v0.2.2-x86_64-unknown-linux-gnu.tar.gz) | ALSA Sequencer |
 
 Every package includes the GUI and CLI. The Bridge uses the operating system’s
 serial and MIDI services and runs without a separate Rust, Cargo, or Java
@@ -33,7 +34,7 @@ installation. The macOS deployment target is 14.0 and the Linux baseline is
 Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
 signature and ships without Apple notarization.
 
-[SHA256SUMS for v0.2.1](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/SHA256SUMS) · [Install and verify](docs/releasing.md)
+[SHA256SUMS for v0.2.2](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.2/SHA256SUMS) · [Install and verify](docs/releasing.md)
 
 ## Desktop quick start
 
@@ -52,6 +53,11 @@ channels and values, or **Hex** for incoming serial bytes, then start the
 bridge. The monitor defaults to **Off** and keeps the latest 120 lines.
 Stop the bridge before switching modes. Use a MIDI receiver such as MIDI-OX
 to confirm that messages reach the chosen destination.
+
+When you stop Bridge or a connection fails, Bridge tries to release outstanding
+notes and held sustain on the original MIDI output. The receiver must still be
+reachable. Reconnecting starts a fresh session. If you use only CC7 and CC18,
+Bridge sends no extra messages on stop.
 
 ## Windows command-line quick start
 
@@ -105,9 +111,9 @@ B1 78 00    All Sound Off
 
 ## Verification
 
-- For **v0.2.1**, CI builds and smoke-tests packages on all three platforms,
+- For **v0.2.2**, CI builds and smoke-tests packages on all four targets,
   tests the Linux DEB install and purge, and compares uploaded GitHub release
-  assets with the build checksums. [v0.2.1 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.1)
+  assets with the build checksums. [v0.2.2 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.2)
 - On **Windows**, live forwarding through loopMIDI to MIDI-OX passed in Decoded,
   Hex, and Off on v0.2.0-rc.2. The final v0.2.0 installer passed installation,
   GUI launch, and uninstall in Windows 11 Sandbox without the Visual C++

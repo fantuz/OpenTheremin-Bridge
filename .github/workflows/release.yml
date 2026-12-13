@@ -34,6 +34,12 @@ jobs:
             gui: opentheremin-bridge-gui
             minimum_os: macOS 14.0 arm64 deployment target (CI runs macOS 26)
             signing: Ad-hoc signature, no Developer ID signature or notarization
+          - runner: macos-26-intel
+            target: x86_64-apple-darwin
+            executable: opentheremin-bridge
+            gui: opentheremin-bridge-gui
+            minimum_os: macOS 14.0 x86_64 deployment target (CI runs macOS 26)
+            signing: Ad-hoc signature, no Developer ID signature or notarization
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             executable: opentheremin-bridge
@@ -93,6 +99,13 @@ jobs:
           $gui = "target/$env:TARGET/release/$env:GUI_EXECUTABLE"
           ./scripts/verify-windows-static-crt.ps1 -Binary $gui 6>&1 |
             Tee-Object -FilePath dependencies.txt -Append
+
+      - name: Ad-hoc sign both macOS executables before packaging
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          codesign --force --sign - "target/$TARGET/release/$EXECUTABLE"
+          codesign --force --sign - "target/$TARGET/release/$GUI_EXECUTABLE"
 
       - name: Verify macOS or Linux executable dependencies
         if: runner.os != 'Windows'
@@ -182,9 +195,11 @@ jobs:
           packages=(
             "$base-x86_64-pc-windows-msvc.zip"
             "$base-aarch64-apple-darwin.tar.gz"
+            "$base-x86_64-apple-darwin.tar.gz"
             "$base-x86_64-unknown-linux-gnu.tar.gz"
             "$base-x86_64-pc-windows-msvc-setup.exe"
             "$base-aarch64-apple-darwin.dmg"
+            "$base-x86_64-apple-darwin.dmg"
             "opentheremin-bridge_${version}_amd64.deb"
           )
           for package in "${packages[@]}"; do
@@ -196,7 +211,7 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$RELEASE_TAG" "${packages[@]}" SHA256SUMS "${flags[@]}" \
-            --notes "Portable GUI and CLI archives and native install packages passed CI for Windows x64, macOS Apple Silicon and Linux x86_64. Review the build metadata, operating system prerequisites and live hardware evidence before publication."
+            --notes "Portable GUI and CLI archives and native install packages passed CI for Windows x64, macOS (Apple Silicon and Intel) and Linux x86_64. Review the build metadata, operating system prerequisites and live hardware evidence before publication."
           releases=$(mktemp)
           trap 'rm -f -- "$releases"' EXIT
           gh api --paginate --slurp "repos/$GH_REPO/releases" > "$releases"

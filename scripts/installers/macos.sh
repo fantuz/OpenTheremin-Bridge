@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 3 || "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
-  echo 'Usage on Apple Silicon: macos.sh BINARY_DIR VERSION OUTPUT_DIR' >&2
+if [[ $# != 3 || "$(uname -s)" != Darwin ]]; then
+  echo 'Usage on macOS: macos.sh BINARY_DIR VERSION OUTPUT_DIR' >&2
   exit 2
 fi
 binary_dir="$(cd "$1" && pwd)"
@@ -10,7 +10,19 @@ version="$2"
 mkdir -p "$3"
 output="$(cd "$3" && pwd)"
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-name="opentheremin-bridge-v$version-aarch64-apple-darwin.dmg"
+arch="$(uname -m)"
+case "$arch" in
+  arm64) target=aarch64-apple-darwin ;;
+  x86_64) target=x86_64-apple-darwin ;;
+  *) echo "Unsupported macOS architecture: $arch" >&2; exit 2 ;;
+esac
+for binary in opentheremin-bridge opentheremin-bridge-gui; do
+  if [[ "$(lipo -archs "$binary_dir/$binary")" != "$arch" ]]; then
+    echo "Expected a native $arch build of $binary" >&2
+    exit 1
+  fi
+done
+name="opentheremin-bridge-v$version-$target.dmg"
 scratch="$(mktemp -d)"
 mount="$scratch/mounted"
 mounted=false

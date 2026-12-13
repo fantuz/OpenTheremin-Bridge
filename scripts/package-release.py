@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TARGETS = {
     "x86_64-pc-windows-msvc": ("win32", f"{NAME}.exe", ".zip"),
     "aarch64-apple-darwin": ("darwin", NAME, ".tar.gz"),
+    "x86_64-apple-darwin": ("darwin", NAME, ".tar.gz"),
     "x86_64-unknown-linux-gnu": ("linux", NAME, ".tar.gz"),
 }
 

@@ -65,12 +65,20 @@ substitute the names shown by `list`.
 
 Select that same loopMIDI port as the input in your receiving application.
 
-### macOS Apple Silicon
+### macOS Apple Silicon and Intel
 
-The `aarch64-apple-darwin` binary declares a minimum deployment target of
-macOS 14.0. CI checks the target architecture and system dependencies and
-launches the archive on macOS 26. Launch and routing on macOS 14 need their
-own checks.
+Choose **Apple menu → About This Mac** to identify the right DMG or archive.
+
+| About This Mac | Download |
+| --- | --- |
+| Chip shows Apple M-series | `aarch64-apple-darwin` (Apple Silicon) |
+| Processor shows Intel | `x86_64-apple-darwin` (Intel) |
+
+Both builds target macOS 14.0 or later. On native macOS 26 runners, CI checks
+both executables for the correct architecture, ad-hoc signatures and system
+dependencies. It launches the CLI and GUI from the extracted archive and the
+app copied from the DMG. The app ships without Developer ID signing or Apple
+notarization. Launch on macOS 14 and live MIDI routing still need testing.
 
 Open the DMG, drag **OpenTheremin Bridge** into **Applications**, and open it
 from Finder. From a portable archive, run `./opentheremin-bridge-gui` from the
@@ -99,7 +107,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.2.1_amd64.deb
+sudo apt install ./opentheremin-bridge_0.2.2_amd64.deb
 ```
 
 Open a receiving ALSA Sequencer app or MIDI destination before starting the
@@ -126,7 +134,7 @@ separately, use `aconnect -o` from the optional `alsa-utils` package.
 1. Match the version in `Cargo.toml` and `Cargo.lock`. Run the
    [Release packages workflow](https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml)
    from a pull request or manually to generate review artifacts with locked
-   dependencies and the three target toolchains.
+   dependencies and the four target toolchains.
 2. For a release, use a `v<version>` tag that matches the Cargo package version
    exactly, including a SemVer prerelease suffix if present. Pushing the tag
    builds the archives and installers and stages them in a GitHub draft with

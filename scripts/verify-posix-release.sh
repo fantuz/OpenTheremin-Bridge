@@ -20,7 +20,7 @@ verify_macos() {
   [[ $(uname -s) == Darwin ]] || fail "the macOS binary must be inspected on macOS"
   local arch commands min_os imports library
   arch=$(lipo -archs "$binary")
-  [[ "$arch" == arm64 ]] || fail "expected a single Apple Silicon slice, got $arch"
+  [[ "$arch" == "$1" ]] || fail "expected a single $1 slice, got $arch"
   codesign --verify --strict "$binary"
 
   commands=$(otool -l "$binary")
@@ -44,7 +44,7 @@ verify_macos() {
     esac
   done <<< "$imports"
 
-  printf 'Verified arm64 Mach-O with macOS %s deployment target.\n' "$min_os"
+  printf 'Verified %s Mach-O with macOS %s deployment target.\n' "$arch" "$min_os"
 }
 
 verify_linux() {
@@ -98,7 +98,8 @@ verify_linux() {
 }
 
 case "$target" in
-  aarch64-apple-darwin) verify_macos ;;
+  aarch64-apple-darwin) verify_macos arm64 ;;
+  x86_64-apple-darwin) verify_macos x86_64 ;;
   x86_64-unknown-linux-gnu) verify_linux ;;
   *) fail "unsupported target $target" ;;
 esac
