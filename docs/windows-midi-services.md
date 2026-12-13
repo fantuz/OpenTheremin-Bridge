@@ -1,6 +1,6 @@
 # Windows MIDI setup for OpenTheremin Bridge
 
-**If your loopMIDI setup already works, you can keep it.** Bridge v0.4.0
+**If your loopMIDI setup already works, you can keep it.** Bridge v0.5.0
 supports two ways to get the same Theremin messages into a Windows app.
 Use one route per Theremin. Both the installer and ZIP include the native
 MIDI host. Neither route needs the Java serial converter.
@@ -121,7 +121,7 @@ a virtual port.
 
 The optional Microsoft API is separate from Bridge. The base application
 and existing WinMM destinations work without this download. Use the
-[Windows ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc.zip)
+[Windows ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-pc-windows-msvc.zip)
 in a writable folder if you need a portable copy with the setup helper.
 
 1. Close Bridge. In the same directory as the host, run
@@ -289,7 +289,7 @@ check the baud rate and the raw serial stream.
 
 | Route | Evidence | Checks for your setup |
 | --- | --- | --- |
-| loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.4.0 build with your receiving app. |
+| loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.5.0 build with your receiving app. |
 | Built-in Windows MIDI | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Check that both controls resume after reconnecting USB during playback. |
 
 The maintainer [reported successful rekordbox testing](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7680422577)
@@ -311,7 +311,7 @@ The [earlier RC2 test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#is
 found that the previous virtual-device implementation stalled Windows MIDI
 Service on shutdown. Microsoft describes a
 [service lock during virtual device removal](https://github.com/microsoft/MIDI/blob/main/src/in-box/Inc/Feature_Servicing_MIDI2VirtualDeviceRemovalDeadlock.h#L11-L41).
-Bridge v0.4.0 uses the separate [temporary loopback API](https://microsoft.github.io/MIDI/sdk-reference/Transports/Loopback/MidiLoopbackManager/).
+Since v0.4.0, Bridge has used the separate [temporary loopback API](https://microsoft.github.io/MIDI/sdk-reference/Transports/Loopback/MidiLoopbackManager/).
 
 CI checks the native executables and the unsupported Windows Server path.
 Tests also simulate delayed startup, failed hosts and shutdown timeouts.

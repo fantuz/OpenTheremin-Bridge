@@ -21,22 +21,22 @@ for terminal use and troubleshooting.
 
 ## Downloads
 
-**v0.4.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
+**v0.5.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 
 | Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc.zip) | [loopMIDI or built-in Windows MIDI](#choose-a-windows-midi-route) |
-| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
-| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
-| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge_0.4.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-pc-windows-msvc.zip) | [loopMIDI or built-in Windows MIDI](#choose-a-windows-midi-route) |
+| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge_0.5.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
 
-Every package includes the GUI and CLI. The Bridge uses the operating system’s
+Every package includes the GUI, CLI and optional phone companion. The Bridge uses the operating system’s
 serial and MIDI services and runs without a separate Rust, Cargo, or Java
 installation. The macOS deployment target is 14.0 and the Linux baseline is
 Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
 signature and ships without Apple notarization.
 
-[SHA256SUMS for v0.4.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
+[SHA256SUMS for v0.5.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
 
 ## Phone theremin
 
@@ -54,11 +54,11 @@ to release USB before returning to the desktop app. For optional Web MIDI,
 choose **Enable MIDI** and an existing destination. Only enable the output
 you intend to control. [V4 firmware and setup](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI#installation)
 
-The next desktop packages include a [single-file companion](companion/phone-theremin.html).
+Bridge v0.5.0 includes a [single-file companion](companion/phone-theremin.html).
 Open that HTML file or use the [installed shortcut](docs/releasing.md#phone-companion).
-The new CLI command `opentheremin-bridge companion` writes a fresh copy in
+The CLI command `opentheremin-bridge companion` writes a fresh copy in
 the current folder. You can supply a different output filename. It refuses to
-replace an existing file. These additions are not in the published v0.4.0 archives.
+replace an existing file.
 
 To play your computer from a phone, open **Wireless phone** on both devices on
 the same Wi-Fi. Keep the temporary connection codes private.
@@ -205,8 +205,8 @@ tracks independent routes and reconnection within one process.
 Use the [OpenTheremin V4 controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0).
 The desktop app expects **31,250 baud, 8 data bits, no parity, and 1 stop bit**.
 Choose **MIDI only** for a silent controller or **Audio + MIDI** for the V4’s onboard synthesizer.
-Both v2.3.0 downloads use the same three-byte MIDI profile. Bridge v0.4.0
-works with either image without an app update. Audio stays on the V4’s jack.
+Both v2.3.0 downloads use the same three-byte MIDI profile. Bridge v0.5.0 and v0.4.0 both
+work with either image at 31,250 baud. Audio stays on the V4’s jack.
 [Audio setup and verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/14)
 The firmware and Bridge must use the same baud rate. [Controller firmware verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/11) · [Firmware and Bridge compatibility](docs/firmware-compatibility.md)
 
@@ -222,9 +222,13 @@ B1 78 00    All Sound Off
 
 ## Verification
 
-- For **v0.4.0**, CI builds and smoke-tests packages on all four targets,
-  tests the Linux DEB install and purge, and compares uploaded GitHub release
-  assets with the build checksums. [v0.4.0 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.4.0)
+- For **v0.5.0**, CI tests the browser companion and MIDI forwarding, builds
+  packages for all four targets and checks the bundled HTML against the CLI
+  export. The release workflow verifies uploaded packages against the build
+  checksums. [v0.5.0 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.0)
+- The [firmware comparison](.github/workflows/firmware-contract.yml) tests
+  v2.3.0 MIDI-only and Audio + MIDI captures on Windows, macOS and Linux.
+  The hardware results below identify the versions actually tested.
 - The [v0.4.0 Windows MIDI host](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151)
   passed 30 cycles of port creation, simulated serial reconnection and
   shutdown. An independent WinMM receiver matched all 750 expected

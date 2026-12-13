@@ -15,7 +15,7 @@ Use the repository's official release and check its checksum before running it.
 
 ## Phone companion
 
-The next release adds a self-contained instrument to the native packages.
+Bridge v0.5.0 includes a self-contained instrument in the native packages.
 The desktop serial and MIDI backends, Visual C++ runtime policy and native dependencies
 are unchanged. A browser is required only to use this optional instrument.
 
@@ -180,7 +180,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.4.0_amd64.deb
+sudo apt install ./opentheremin-bridge_0.5.0_amd64.deb
 ```
 
 The system must provide ALSA Sequencer access, normally through
