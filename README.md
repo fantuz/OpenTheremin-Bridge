@@ -39,10 +39,14 @@ signature and ships without Apple notarization.
 ## Choose a Windows MIDI route
 
 **For a new setup on a supported Windows 11 PC, try the built-in port first.**
-It saves you an extra app and had lower median latency in our
-[Windows routing test](#windows-midi-latency-and-delivery). **Already using
-loopMIDI?** Keep it if you want your port to stay visible between sessions,
-have working mappings or need compatibility with an older Windows setup.
+It saves you an extra app. In our [live USB test](#live-theremin-on-windows),
+MIDI-OX resumed receiving both controls automatically after reconnection.
+The built-in port also had lower median latency in a separate
+[simulated routing test](#windows-midi-latency-and-delivery).
+
+**Already using loopMIDI?** Keep it if you want your port to stay visible
+between sessions, have working mappings or need compatibility with an
+older Windows setup.
 
 | If you want to… | Choose in Bridge under **MIDI output destination** | Choose as **input** in MIDI-OX or rekordbox |
 | --- | --- | --- |
@@ -154,17 +158,36 @@ B1 78 00    All Sound Off
 - The [v0.4.0 Windows MIDI host](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151)
   passed 30 cycles of port creation, simulated serial reconnection and
   shutdown. An independent WinMM receiver matched all 750 expected
-  messages. Windows MIDI Service stayed running throughout. Physical
-  Theremin verification on this route is still open.
+  messages. Windows MIDI Service stayed running throughout.
 - Earlier [Windows loopMIDI tests](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258)
   verified live forwarding in Decoded, Hex and Off with MIDI-OX.
 - On **macOS and Linux**, the native MIDI test uses a separate receiver and
   simulated serial input. [Live Theremin tests](https://github.com/fantuz/OpenTheremin-Bridge/issues/13)
   still require physical hardware.
 
+### Live Theremin on Windows
+
+**USB reconnection passed on Windows 11 with Bridge v0.4.0.** A physical
+OpenTheremin V4 sent channel 2 CC7 (volume loop) and CC18 (pitch rod) at
+31,250 baud through the built-in **OpenTheremin MIDI** port. MIDI-OX
+received both controls before and after one USB unplug and replug.
+It resumed without reselecting the input or restarting Bridge.
+
+Bridge forwarded 40,670 complete messages during the main run with no
+parser or output errors. The two receivers started later. All 3,302
+MIDI-OX events and 28,582 independent WinMM events matched the Bridge log
+in order. Both captured all 2,658 messages after reconnection.
+
+The first message reached WinMM about **1.94 seconds after Windows
+redetected the serial port**, including the 1.5-second startup grace.
+This measures USB recovery. The test used only the built-in route.
+[Issue #4](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944)
+remains open for rekordbox MIDI Learn and reconnect testing.
+
 ### Windows MIDI latency and delivery
 
-On one Windows 11 PC, the built-in port had lower median latency in all
+In a separate test with simulated input on one Windows 11 PC, the
+built-in port had lower median latency in all
 24 matched comparisons. At 250 individual Control Changes per second,
 the main test measured **0.126 ms built-in** and **0.258 ms via loopMIDI**.
 

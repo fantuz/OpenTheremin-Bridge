@@ -267,10 +267,19 @@ before drawing conclusions about hand-to-effect response.
 | Route | Evidence | Still to verify |
 | --- | --- | --- |
 | loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.4.0 build with your receiving app. |
-| Built-in Windows MIDI | The [v0.4.0 release test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151) used simulated serial input and an independent WinMM receiver on Windows 11 26H2. All 750 expected messages matched over 30 cycles, with the receiver both closed first and left open. No service restarts were needed. | Physical USB, MIDI-OX and rekordbox confirmation on the target PC. |
+| Built-in Windows MIDI | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Confirm MIDI Learn and automatic USB recovery in rekordbox. |
 
-These earlier tests used different setups. The [matched routing comparison](#performance-and-stability)
-used the same PC and receiver for both routes with simulated input.
+In the physical test, the first message reached WinMM about 1.94 seconds
+after Windows redetected COM11, including the startup grace period. A
+separate stop and restart recreated the port and delivered both controls
+to WinMM. The [hardware report](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944)
+details a partial serial message at shutdown in that separate run.
+
+The [v0.4.0 lifecycle test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151)
+used simulated serial input. A WinMM receiver matched all 750 expected
+messages over 30 cycles without a service restart. The
+[latency comparison](#performance-and-stability) also used simulated input.
+Neither test measured hand-to-effect response in rekordbox.
 
 The [earlier RC2 test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7677718227)
 found that the previous virtual-device implementation stalled Windows MIDI
