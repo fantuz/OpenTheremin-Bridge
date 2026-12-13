@@ -101,6 +101,16 @@ summary .row{gap:12px}
 .ports .msg{font:13px/1.4 var(--mono);color:var(--orange);margin:12px 0 0}
 #alert{color:#ffb580}
 #alert:empty{display:none}
+.linkPanel{padding:0 4px 14px;max-width:760px}
+.linkPanel p{color:#c2c3ba;font-size:14px;line-height:1.5;margin:8px 0}
+.linkPanel .row{gap:10px;flex-wrap:wrap}
+.linkPanel label{display:block;margin:14px 0 6px}
+.linkPanel textarea{resize:vertical;width:100%;color:var(--ink);background:#121310;
+ border:1px solid #474942;border-radius:6px;padding:10px;font:13px var(--mono);overflow-wrap:anywhere}
+.linkPanel textarea:focus{outline:2px solid var(--orange)}
+#peerStatus,.linkPanel a{color:var(--orange)}
+#peerStatus{margin:14px 0 0}
+#peerStatus:empty,[hidden]{display:none!important}
 #motion{display:none}
 @media (any-pointer:coarse),(max-width:900px){
  #motion{display:block;margin:0 2px 12px;padding:12px 13px;background:#22231f;border:1px solid #444541;border-radius:11px}
@@ -181,7 +191,7 @@ summary .row{gap:12px}
 <body>
 <div class="wrap">
 <nav aria-label="Project links">
- <a class="back" href="../"><svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg> Fantuz</a>
+ <a class="back" href="https://fantuz.github.io/"><svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg> Fantuz</a>
  <div class="row">
  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases/latest">Desktop app <svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
  <a class="source" href="https://github.com/fantuz/OpenTheremin-Bridge" aria-label="Source on GitHub"><svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6m-4-15-4 18"/></svg><span>GitHub</span></a>
@@ -250,6 +260,25 @@ summary .row{gap:12px}
  </div>
 </section>
 <p id="alert" role="alert"></p>
+<details id="wireless">
+ <summary><span class="row"><svg viewBox="0 0 24 24"><path d="M3 7q9-8 18 0M6 11q6-6 12 0M9 15q3-3 6 0M12 19v1"/></svg> Wireless phone <span class="cap" id="peerBadge"></span></span><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></summary>
+ <div class="linkPanel">
+  <p>Play this computer from a phone on the same Wi-Fi. Open <a href="https://fantuz.github.io/OpenTheremin-Bridge/">the phone page ↗</a> on the phone. Select Receive here on your computer and Send from here on the phone.</p>
+  <p>Exchange the two temporary codes privately between your own devices. They contain connection details. No camera, microphone, account or relay is used.</p>
+  <div class="row"><button id="receive">Receive here</button><button id="send">Send from here</button><button id="disconnect" hidden>Disconnect</button></div>
+  <p id="peerStatus" role="status"></p>
+  <div id="share" hidden>
+   <label for="localCode" id="localLabel">Invitation</label>
+   <textarea id="localCode" rows="2" readonly spellcheck="false"></textarea>
+   <button id="copyCode">Copy code</button>
+  </div>
+  <div id="accept" hidden>
+   <label for="remoteCode" id="remoteLabel">Paste invitation</label>
+   <textarea id="remoteCode" maxlength="16384" rows="2" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
+   <button id="pair">Create reply</button>
+  </div>
+ </div>
+</details>
 <details>
  <summary><span class="row"><svg viewBox="0 0 24 24"><path d="M8 3v5m8-5v5m-11 0h14v2q0 7-7 7t-7-7ZM12 17v5"/></svg> Hardware &amp; MIDI <span class="cap" id="connected"></span></span><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></summary>
  <div class="ports">
@@ -279,6 +308,7 @@ let playing = false, note = 69, level = .58, waveform = 'sine', snap = false, oc
 let ctx, osc, amp, master, owner = null, pointer = null, scheduled = false;
 let serialPort, reader, midi, output, midiLevel, midiPitch, serialCount = 0;
 let rod = null, loop = 0;
+let peer=null;
 const buttons = [], letters = 'AWSEDFTGYHUJK';
 for (let i=0;i<18;i++) $('bars').append(document.createElement('i'));
 for (let i=0;i<=12;i++) {
@@ -292,7 +322,7 @@ function indicate(){
  $('note').textContent=nameOf(n);
  $('hz').textContent=freq(note).toFixed(2);
  $('state').classList.toggle('lit',playing);
- $('status').textContent=playing ? (owner==='usb'?'V4 input':owner==='tilt'?'Tilt':'Playing') : 'Ready';
+ $('status').textContent=playing ? (owner==='usb'?'V4 input':owner==='phone'?'Phone':owner==='tilt'?'Tilt':'Playing') : 'Ready';
  const barCount=playing?Math.round(level*18*Number($('volume').value)/100):0;
  Array.from($('bars').children).forEach((b,i)=>b.classList.toggle('on',i<barCount));
  buttons.forEach((b,i)=>b.classList.toggle('down',playing && n===12*(octave+1)+i));
@@ -317,6 +347,7 @@ function transmit(cc,value){
  catch {output=null;$('destination').value='';$('midiMsg').textContent='Output unavailable. Select a connected port.';portsStatus()}
 }
 function sound(n,v,source){
+ if(peer?.receive&&source!=='phone')disconnectPeer('Disconnected for local play.');
  if(!ensureAudio())return;
  const first=!playing;
  owner=source;
@@ -336,6 +367,7 @@ function release(){
  if(playing){amp.gain.setTargetAtTime(0,ctx.currentTime,.012);transmit(7,0)}
  midiPitch=midiLevel=undefined;
  playing=false;owner=null;pointer=null;
+ sendControls(true);
  indicate();
 }
 
@@ -456,6 +488,7 @@ $('sensitivity').onchange=()=>{if(tiltSession?.ready)updateTilt(tiltSession)};
 mobile.addEventListener?.('change',()=>{if(!mobile.matches)stopTilt()});
 tiltButton.onclick=async()=>{
  if(tiltSession){stopTilt();return}
+ if(peer?.receive)disconnectPeer('Disconnected for local play.');
  if(reader||serialPort){tiltInfo.textContent='Disconnect USB before starting tilt.';return}
  const motion=window.DeviceMotionEvent,orientation=window.DeviceOrientationEvent;
  if(!window.isSecureContext||(!motion&&!orientation)){
@@ -499,6 +532,7 @@ tiltButton.onclick=async()=>{
  }
 };
 function stop(){
+ disconnectPeer();
  stopTilt();
  release();
  if(reader)reader.cancel().catch(()=>{});
@@ -506,7 +540,11 @@ function stop(){
 $('stop').onclick=stop;
 window.addEventListener('blur',()=>{if(tiltSession?.listening)stopTilt();if(owner!=='usb')release()});
 window.addEventListener('pagehide',stop);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)return;
+ // Allow app switching to exchange the codes. Never resume a held local note.
+ if(peer){stopTilt();release()}else stop();
+});
 for(const id of ['volume','glide']){
  const range=$(id);
  range.oninput=()=>{
@@ -584,7 +622,7 @@ for(const el of [pad,keys]){
 }
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){stop();return}
- if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||e.target.tagName==='SELECT'||pointer!==null)return;
+ if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||e.target.matches('select,textarea')||pointer!==null)return;
  const letter=e.key.toUpperCase(),i=letters.indexOf(letter);
  if(i>=0){e.preventDefault();keySound(i,e.code||letter)}
  if(letter==='Z'||letter==='X')changeOctave(letter==='Z'?-1:1);
@@ -684,6 +722,7 @@ const serial=$('serial');
 if(!navigator.serial){serial.disabled=true;$('serialMsg').textContent='Web Serial unavailable. Try desktop Chrome or Edge over HTTPS.'}
 serial.onclick=async()=>{
  if(reader){stop();return}
+ disconnectPeer();
  stopTilt();
  serial.disabled=true;
  let msg='Serial port closed.';
@@ -739,6 +778,166 @@ $('midi').onclick=async()=>{
   midi.onstatechange=refreshOutputs;refreshOutputs();
   $('midi').textContent='Refresh';
  } catch{$('midiMsg').textContent='MIDI access was unavailable. Check browser permissions.'}
+};
+
+// Manual signalling keeps the portable file self-contained. This negotiated
+// data channel carries pitch + level only. Neither side requests media.
+const CODE_PREFIX='OTB1.';
+function peerText(text){$('peerStatus').textContent=text}
+function resetCodes(){
+ $('share').hidden=$('accept').hidden=true;
+ $('localCode').value=$('remoteCode').value='';
+ $('copyCode').textContent='Copy code';
+}
+function disconnectPeer(text='Disconnected.'){
+ const p=peer;
+ if(!p)return;
+ sendControls(true);
+ peer=null;
+ clearInterval(p.clock);clearTimeout(p.limit);
+ p.channel.close();p.pc.close();
+ if(owner==='phone')release();
+ $('receive').hidden=$('send').hidden=false;
+ $('disconnect').hidden=true;
+ $('peerBadge').textContent='';
+ peerText(text);resetCodes();
+}
+function sendControls(silence=false){
+ const p=peer;
+ if(!p||p.receive||p.channel.readyState!=='open')return;
+ // Do not queue stale motion behind a slow receiver. Each update is a
+ // complete frame with a 14-bit pitch and 7-bit volume, all bytes < 128.
+ if(p.channel.bufferedAmount>12)return;
+ const pitch=Math.round(clamp((note-base)/span)*16383);
+ const gain=(!silence&&playing&&!document.hidden)?Math.round(level*127):0;
+ try{p.channel.send(Uint8Array.of(pitch>>7,pitch&127,gain))}catch{/* watchdog releases on loss */}
+}
+function bindChannel(p){
+ const dc=p.channel;
+ dc.binaryType='arraybuffer';
+ const fail=()=>{if(peer===p)disconnectPeer('Link closed. Try pairing again on the same Wi-Fi.')};
+ dc.onclose=dc.onerror=fail;
+ p.pc.onconnectionstatechange=()=>{
+  if(['failed','closed','disconnected'].includes(p.pc.connectionState))fail();
+ };
+ dc.onmessage=e=>{
+  if(p!==peer)return;
+  if(!p.receive||!(e.data instanceof ArrayBuffer)||e.data.byteLength!==3){fail();return}
+  const [hi,lo,gain]=new Uint8Array(e.data);
+  if((hi|lo|gain)>127){fail();return}
+  // Coalesce bursts. A remote peer can never supply raw MIDI, select
+  // hardware, trigger permission prompts or directly call the synth.
+  p.latest={hi,lo,gain};p.last=performance.now();p.received=true;
+ };
+ dc.onopen=()=>{
+  if(peer!==p)return;
+  clearTimeout(p.limit);resetCodes();
+  $('peerBadge').textContent=p.receive?'Receiving':'Sending';
+  peerText(p.receive?'Connected. The phone controls this instrument. Select an optional MIDI destination below.':
+   'Connected. Enable tilt or play the pad or keys. Set the phone volume slider to zero to hear only the receiver.');
+  p.last=performance.now();
+  p.clock=setInterval(()=>{
+   if(!p.receive){sendControls();return}
+   const age=performance.now()-p.last;
+   // A phone may still be in its messaging app after sharing the reply.
+   if(age>(p.received?5000:60000)){fail();return}
+   if(document.hidden||age>500){
+    p.latest=null;
+    if(owner==='phone')release();
+    return;
+   }
+   if(!p.latest)return;
+   const {hi,lo,gain}=p.latest;p.latest=null;
+   if(!gain){if(owner==='phone')release();return}
+   sound(base+span*((hi<<7)|lo)/16383,gain/127,'phone');
+  },33);
+ };
+}
+async function makeCode(p,description){
+ await p.pc.setLocalDescription(description);
+ if(p.pc.iceGatheringState!=='complete'){
+  await new Promise(resolve=>{
+   const check=()=>{
+    if(p.pc.iceGatheringState==='complete'||peer!==p){
+     clearInterval(timer);clearTimeout(expire);resolve();
+    }
+   };
+   const timer=setInterval(check,100);
+   const expire=setTimeout(()=>{clearInterval(timer);resolve()},6000);
+  });
+ }
+ if(p!==peer||p.channel.readyState==='open')return;
+ const sdp=p.pc.localDescription.sdp;
+ if(!/^a=candidate:/m.test(sdp))throw Error('No connection candidates');
+ const code=CODE_PREFIX+btoa(sdp);
+ if(code.length>16384)throw Error('Description too large');
+ $('localCode').value=code;$('share').hidden=false;
+ $('localLabel').textContent=p.receive?'Invitation for the phone':'Reply for the computer';
+ if(p.receive){
+  $('remoteLabel').textContent='Paste the reply from your phone';
+  $('pair').textContent='Connect';$('accept').hidden=false;
+ }
+ peerText(p.receive?'Send this invitation to your phone. Paste its reply here.':'Return this reply to your computer and press Connect there.');
+}
+function startPeer(receive){
+ if(peer)return;
+ if(reader||serialPort){peerText('Disconnect USB before pairing.');return}
+ if(!window.RTCPeerConnection){peerText('This browser does not support WebRTC. Use the local instrument.');return}
+ stopTilt();release();
+ if(!ensureAudio())return;
+ let pc;
+ try{
+  pc=new RTCPeerConnection({iceServers:[]});
+  const channel=pc.createDataChannel('theremin-v1',{negotiated:true,id:0,ordered:true,maxRetransmits:0});
+  const p=peer={pc,channel,receive};
+  bindChannel(p);
+  p.limit=setTimeout(()=>{if(peer===p)disconnectPeer('Pairing expired. Create a fresh invitation.')},180000);
+  $('receive').hidden=$('send').hidden=true;
+  $('disconnect').hidden=false;$('pair').disabled=false;
+  if(receive){
+   peerText('Creating invitation…');
+   pc.createOffer().then(offer=>makeCode(p,offer)).catch(()=>{
+    if(peer===p)disconnectPeer('Could not create an invitation. Check your network and browser permissions.');
+   });
+  }else{
+   $('remoteLabel').textContent='Paste the invitation from your computer';
+   $('pair').textContent='Create reply';$('accept').hidden=false;
+   peerText('Ask the receiver for an invitation.');
+  }
+ }catch{
+  if(peer)disconnectPeer('Cannot start wireless mode in this browser.');
+  else{pc?.close();peerText('Cannot start wireless mode in this browser.')}
+ }
+}
+$('receive').onclick=()=>startPeer(true);
+$('send').onclick=()=>startPeer(false);
+$('disconnect').onclick=()=>disconnectPeer();
+$('copyCode').onclick=async()=>{
+ const field=$('localCode');
+ field.focus();field.select();
+ try{await navigator.clipboard.writeText(field.value);$('copyCode').textContent='Copied'}
+ catch{$('copyCode').textContent='Select and copy the code above'}
+};
+$('pair').onclick=async()=>{
+ const p=peer;
+ if(!p)return;
+ const code=$('remoteCode').value.trim();
+ let sdp;
+ try{
+  if(!code.startsWith(CODE_PREFIX)||code.length>16384)throw Error();
+  sdp=atob(code.slice(CODE_PREFIX.length));
+  const media=sdp.match(/^m=.*$/gm);
+  if(media?.length!==1||!/^m=application \d+ UDP\/DTLS\/SCTP webrtc-datachannel$/.test(media[0])||
+     !/^a=candidate:/m.test(sdp)||!/^a=fingerprint:sha-256 /m.test(sdp))throw Error();
+ }catch{peerText('Invalid code. Copy the complete code from the other device.');return}
+ $('pair').disabled=true;
+ try{
+  peerText('Connecting…');
+  await p.pc.setRemoteDescription({type:p.receive?'answer':'offer',sdp});
+  if(peer!==p)return;
+  $('remoteCode').value='';$('accept').hidden=true;
+  if(!p.receive)await makeCode(p,await p.pc.createAnswer());
+ }catch{if(peer===p)disconnectPeer('Could not pair. Exchange a new invitation and reply.')}
 };
 </script>
 </body>
