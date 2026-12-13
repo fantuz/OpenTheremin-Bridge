@@ -32,7 +32,7 @@ fn discovers_temporary_coremidi_destination() {
     // A virtual input on the receiver side is an output for Bridge.
     let _receiver = MidiInput::new("Bridge test receiver")
         .unwrap()
-        .create_virtual(&name, |_, _, _| {}, ())
+        .create_virtual(&name, |_, _, ()| {}, ())
         .unwrap();
 
     let listing = probe(env!("CARGO_BIN_EXE_opentheremin-bridge"), "list");
