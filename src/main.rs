@@ -36,6 +36,12 @@ struct Cli {
 enum Command {
     /// List serial ports and native MIDI outputs.
     List,
+    /// Write the bundled phone and desktop theremin to a new HTML file.
+    Companion {
+        /// Existing files are never replaced.
+        #[arg(default_value = "phone-theremin.html")]
+        output: std::path::PathBuf,
+    },
     #[command(name = MIDI_DISCOVERY_COMMAND, hide = true)]
     ListMidiOutputs,
     /// Run the one-way serial-to-MIDI bridge.
@@ -130,6 +136,12 @@ fn main() -> ExitCode {
 fn run() -> Result<()> {
     match Cli::parse().command {
         Command::List => list_ports(),
+        Command::Companion { output } => {
+            export_companion(&output)?;
+            println!("Open {} in your desktop browser.", output.display());
+            println!("Phone: https://fantuz.github.io/OpenTheremin-Bridge/");
+            Ok(())
+        }
         Command::ListMidiOutputs => {
             match midi_output_names() {
                 Ok(midi) => print!("{}", format_midi_outputs(&midi)),
@@ -139,6 +151,13 @@ fn run() -> Result<()> {
         }
         Command::Run(args) => run_command(args),
     }
+}
+
+fn export_companion(path: &std::path::Path) -> Result<()> {
+    std::fs::File::create_new(path)
+        .with_context(|| format!("choose a new, writable file: {}", path.display()))?
+        .write_all(include_bytes!("../companion/phone-theremin.html"))
+        .context("could not write the browser companion")
 }
 
 fn list_ports() -> Result<()> {
@@ -239,6 +258,26 @@ fn run_command(args: RunArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn companion_exports_bundled_html_once() {
+        let Command::Companion { output } = Cli::try_parse_from(["bridge", "companion"])
+            .unwrap()
+            .command
+        else {
+            panic!("expected companion");
+        };
+        assert_eq!(output, std::path::Path::new("phone-theremin.html"));
+        let path = std::env::temp_dir().join(format!("theremin-test-{}.html", std::process::id()));
+        export_companion(&path).unwrap();
+        assert!(export_companion(&path).is_err());
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            bytes.as_slice(),
+            include_bytes!("../companion/phone-theremin.html")
+        );
+    }
 
     #[test]
     fn virtual_port_accepts_a_default_or_custom_name_and_excludes_existing_outputs() {

@@ -13,6 +13,26 @@ app is ad-hoc signed and is not notarized. The OS may show a prompt for a
 downloaded package.
 Use the repository's official release and check its checksum before running it.
 
+## Phone companion
+
+The next release adds a self-contained instrument to the native packages.
+The desktop serial and MIDI backends, Visual C++ runtime policy and native dependencies
+are unchanged. A browser is required only to use this optional instrument.
+
+- Portable ZIP and tar.gz archives include `companion/phone-theremin.html`.
+- Windows setup and Debian add an **OpenTheremin Bridge - Phone Theremin**
+  launcher. On Linux the file is `/usr/share/opentheremin-bridge/phone-theremin.html`.
+- The macOS disk image includes the HTML beside the app. A copy stays in
+  `OpenTheremin Bridge.app/Contents/Resources` after you install the app.
+- The CLI embeds the same page. Run `opentheremin-bridge companion` in a
+  writable folder to get a new HTML file. No network listener is started.
+
+For phone motion use the [HTTPS page](https://fantuz.github.io/OpenTheremin-Bridge/).
+See [pairing instructions](https://github.com/fantuz/OpenTheremin-Bridge#phone-theremin).
+Keep the public `gh-pages/index.html` in sync with the reviewed
+`companion/phone-theremin.html` file. Release builds read the checked-out
+source and never fetch a page over the network.
+
 ## Verify and start
 
 Compare the SHA-256 of the downloaded installer or archive with the `.sha256` file in

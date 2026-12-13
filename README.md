@@ -15,6 +15,8 @@ native MIDI output. The desktop app lets you select ports, start and stop
 forwarding, and watch message counts. The CLI offers the same forwarding engine
 for terminal use and troubleshooting.
 
+[Play the phone theremin](https://fantuz.github.io/OpenTheremin-Bridge/) · [Phone and desktop pairing](#phone-theremin)
+
 [Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.2.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
 
 ## Downloads
@@ -35,6 +37,36 @@ Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
 signature and ships without Apple notarization.
 
 [SHA256SUMS for v0.4.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
+
+## Phone theremin
+
+Play with touch, keyboard or **Enable tilt**. Hold your phone steady, screen up.
+Lower the right edge to raise pitch, and lift the top edge for more volume.
+**Recenter** sets a new resting position. Motion needs permission and a
+compatible phone browser on HTTPS. The pad and keys also work offline.
+
+The next desktop packages include a [single-file companion](companion/phone-theremin.html).
+Open that HTML file or use the [installed shortcut](docs/releasing.md#phone-companion).
+The new CLI command `opentheremin-bridge companion` writes a fresh copy in
+the current folder. You can supply a different output filename. It refuses to
+replace an existing file. These additions are not in the published v0.4.0 archives.
+
+To play your computer from a phone, open **Wireless phone** on both devices on
+the same Wi-Fi. Keep the temporary connection codes private.
+
+1. On the desktop, choose **Receive here** and copy the invitation to your phone.
+2. On the [phone page](https://fantuz.github.io/OpenTheremin-Bridge/), choose
+   **Send from here**, paste the invitation and choose **Create reply**.
+3. Paste the reply back on the desktop and select **Connect**. Return to the
+   phone tab and play. Set the phone volume slider to zero for desktop audio only.
+4. For MIDI, on the receiving page open **Hardware & MIDI → Enable MIDI** and
+   choose an existing output such as loopMIDI. Map CC7 and CC18 on channel 2.
+   **Stop** disconnects. A direct WebRTC connection may fail on isolated networks.
+
+This browser-to-browser route sends pitch and level only. It works without
+the USB serial process, uses the receiving browser's Web MIDI outputs and
+cannot create a new native virtual port. There is no signalling server, audio
+stream, camera or microphone. See [testing and limitations](docs/testing.md#phone-companion).
 
 ## Choose a Windows MIDI route
 

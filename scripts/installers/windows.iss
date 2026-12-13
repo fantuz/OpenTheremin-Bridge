@@ -26,8 +26,10 @@ Source: "{#BinaryDir}\Get-MIDI-Preview.cs"; DestDir: "{app}"; Flags: ignoreversi
 Source: "{#ProjectDir}\LICENSE"; DestDir: "{app}"
 Source: "{#ProjectDir}\docs\releasing.md"; DestDir: "{app}"; DestName: "Setup guide.md"
 Source: "{#ProjectDir}\docs\windows-midi-services.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ProjectDir}\companion\phone-theremin.html"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{group}\{#ProductName} - Phone Theremin"; Filename: "{app}\phone-theremin.html"; WorkingDir: "{app}"
 Name: "{group}\{#ProductName}"; Filename: "{app}\opentheremin-bridge-gui.exe"; WorkingDir: "{app}"
 Name: "{group}\{#ProductName} - Optional MIDI Runtime"; Filename: "{app}\Get-MIDI-Preview.exe"; WorkingDir: "{app}"
 

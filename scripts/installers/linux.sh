@@ -21,6 +21,8 @@ project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 name="opentheremin-bridge_${version}_amd64.deb"
 package=opentheremin-bridge
 desktop_file=share/applications/io.github.fantuz.OpenThereminBridge.desktop
+companion=share/opentheremin-bridge/phone-theremin.html
+launcher=share/applications/io.github.fantuz.OpenThereminBridge.Phone.desktop
 scratch="$(mktemp -d)"
 purge_on_exit=false
 cleanup() {
@@ -39,6 +41,7 @@ install -m 755 "$binary_dir/opentheremin-bridge" "$root/usr/bin/"
 install -m 755 "$binary_dir/opentheremin-bridge-gui" "$root/usr/bin/"
 install -m 644 "$project/LICENSE" "$root/usr/share/doc/opentheremin-bridge/copyright"
 install -m 644 "$project/docs/releasing.md" "$root/usr/share/doc/opentheremin-bridge/"
+install -Dm 644 "$project/companion/phone-theremin.html" "$root/usr/$companion"
 
 cat > "$root/DEBIAN/control" <<EOF
 Package: opentheremin-bridge
@@ -48,7 +51,7 @@ Section: sound
 Priority: optional
 Maintainer: OpenTheremin Bridge contributors <fantuz@users.noreply.github.com>
 Depends: libc6 (>= 2.35), libgcc-s1, libasound2 | libasound2t64, libudev1, libegl1, libgl1, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrandr2
-Recommends: libgl1-mesa-dri
+Recommends: libgl1-mesa-dri, xdg-utils
 Homepage: https://github.com/fantuz/OpenTheremin-Bridge
 Description: USB serial to MIDI bridge for OpenTheremin
  Forwards OpenTheremin V4 USB serial MIDI to an ALSA Sequencer
@@ -64,6 +67,16 @@ TryExec=opentheremin-bridge-gui
 Terminal=false
 Categories=AudioVideo;Audio;Midi;
 EOF
+cat > "$root/usr/$launcher" <<EOF
+[Desktop Entry]
+Type=Application
+Name=OpenTheremin Bridge - Phone Theremin
+Comment=Open the phone and desktop theremin in your browser
+Exec=xdg-open /usr/$companion
+TryExec=xdg-open
+Terminal=false
+Categories=AudioVideo;Audio;Midi;
+EOF
 dpkg-deb --root-owner-group --build "$root" "$output/$name"
 [[ "$(dpkg-deb --field "$output/$name" Architecture)" == amd64 ]]
 [[ "$(dpkg-deb --field "$output/$name" Version)" == "$deb_version" ]]
@@ -73,6 +86,8 @@ verify_payload() {
   cmp "$binary_dir/opentheremin-bridge" "$prefix/bin/opentheremin-bridge"
   cmp "$binary_dir/opentheremin-bridge-gui" "$prefix/bin/opentheremin-bridge-gui"
   desktop-file-validate "$prefix/$desktop_file"
+  desktop-file-validate "$prefix/$launcher"
+  cmp "$project/companion/phone-theremin.html" "$prefix/$companion"
   grep -Fx 'Exec=opentheremin-bridge-gui' "$prefix/$desktop_file" >/dev/null
   grep -Fx 'TryExec=opentheremin-bridge-gui' "$prefix/$desktop_file" >/dev/null
   [[ "$(timeout 10 "$prefix/bin/opentheremin-bridge" --version)" == "opentheremin-bridge $version" ]]
@@ -82,7 +97,8 @@ verify_payload() {
 verify_payload "$scratch/extracted/usr"
 
 if [[ "$smoke" == --smoke-install ]]; then
-  installed_files=(/usr/bin/opentheremin-bridge /usr/bin/opentheremin-bridge-gui "/usr/$desktop_file")
+  installed_files=(/usr/bin/opentheremin-bridge /usr/bin/opentheremin-bridge-gui "/usr/$desktop_file"
+                   "/usr/$launcher" "/usr/$companion")
   if dpkg-query -W "$package" >/dev/null 2>&1; then
     echo "The smoke test requires a runner without an existing $package package." >&2
     exit 1
