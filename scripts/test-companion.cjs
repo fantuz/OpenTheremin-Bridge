@@ -42,6 +42,9 @@ const {chromium} = require('playwright');
     await sender.keyboard.up('a');
     await receiver.waitForFunction(()=>!playing);
     await sender.click('#tilt');
+    // The motion permission prompt can finish after the click. Send the
+    // one simulated calibration sample only once the listener is installed.
+    await sender.waitForFunction(()=>tiltSession?.listening);
     await sender.evaluate(()=>{window.motion=(x,y,z)=>dispatchEvent(new DeviceMotionEvent('devicemotion',{accelerationIncludingGravity:{x,y,z}}));motion(0,0,9.81)});
     await sender.waitForFunction(()=>tiltSession?.ready);
     await sender.evaluate(()=>motion(-3,2,9));
