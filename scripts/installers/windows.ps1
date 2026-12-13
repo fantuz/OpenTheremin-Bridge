@@ -85,10 +85,12 @@ $installed = Join-Path ([IO.Path]::GetTempPath()) "OpenTheremin Bridge $token"
 $group = "OpenTheremin Bridge test $token"
 $startMenu = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
 $shortcuts = @(
+    (Join-Path $startMenu $group 'OpenTheremin Bridge - Phone Theremin.lnk')
     (Join-Path $startMenu $group 'OpenTheremin Bridge.lnk')
     (Join-Path $startMenu $group 'OpenTheremin Bridge - Optional MIDI Runtime.lnk')
 )
 $payload = @{
+    'phone-theremin.html' = Join-Path $projectDir 'companion\phone-theremin.html'
     'LICENSE' = Join-Path $projectDir 'LICENSE'
     'Setup guide.md' = Join-Path $projectDir 'docs\releasing.md'
     'windows-midi-services.md' = Join-Path $projectDir 'docs\windows-midi-services.md'

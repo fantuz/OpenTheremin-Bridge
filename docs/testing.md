@@ -211,6 +211,36 @@ and duplicate messages separately from latency.
 Report median, 95th and 99th percentile latency and the worst observed sample.
 Run the test both idle and under representative desktop load.
 
+## Phone companion
+
+CI runs the two-page test in Chromium. It checks that a local pad or
+piano press can take over a phone note and release it, that Stop cancels
+a pending USB connection, and that fragmented simulated serial input
+produces the expected controllers. The test uses no physical devices.
+
+With Node, Playwright and Chromium available, run
+`node scripts/test-companion.cjs`. Set `BROWSER_CHANNEL=msedge` to use an
+installed Edge. The test pairs an offline desktop page with a local copy
+served by Playwright at the phone URL. It requires local WebRTC connectivity.
+It exercises real data channels, simulated tilt, keyboard notes, Web MIDI
+output through a test sink, silence on stalled input and invalid-frame shutdown.
+
+The desktop receiver accepts one negotiated channel. Each three-byte frame
+contains two seven-bit pitch bytes and one seven-bit level. The sender samples
+at about 30 Hz, skips backed-up updates and sends no audio. The receiver holds
+only the latest frame and releases its voice after 500 ms without updates.
+Disconnecting or using a local pad or key also releases the remote voice.
+The connection uses manual invitation and reply exchange with no STUN or TURN
+service. Guest Wi-Fi, firewall rules or browser local-network policies may
+prevent pairing. Codes contain connection information and expire while waiting
+for a peer. Exchange them only between your own devices.
+
+For a physical check, follow the [pairing steps](../README.md#phone-theremin).
+On the desktop, choose an existing test MIDI destination and watch channel 2
+CC7 and CC18. Check phone rotation, recentering, Stop, tab switching and network
+loss. Record the phone, OS versions, both browsers and MIDI endpoint used.
+Simulated tilt does not establish compatibility with a physical phone.
+
 ## Release gate
 
 For each stable platform, record passing CI, a clean-host launch and a real

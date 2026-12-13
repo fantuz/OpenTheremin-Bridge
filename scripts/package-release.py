@@ -88,6 +88,11 @@ def extract(path, destination, entries):
 
 
 def smoke_test(binary, gui, version):
+    exported = binary.parent / "test companion.html"
+    run([str(binary), "companion", str(exported)], cwd=binary.parent)
+    if exported.read_bytes() != (binary.parent / "companion/phone-theremin.html").read_bytes():
+        raise RuntimeError("CLI companion differs from packaged HTML")
+    print("Companion export passed")
     env = os.environ.copy()
     if os.name == "nt":
         system_root = Path(os.environ["SystemRoot"])
@@ -208,7 +213,7 @@ def main():
         entries[f"{stem}/BUILD-INFO.txt"] = (build_info, 0o644)
         guide = "docs/windows-midi-services.md"
         entries[f"{stem}/{guide}"] = ((ROOT / guide).read_bytes(), 0o644)
-    for name in ("LICENSE", "README.md", "docs/releasing.md"):
+    for name in ("LICENSE", "README.md", "docs/releasing.md", "companion/phone-theremin.html"):
         entries[f"{stem}/{name}"] = ((ROOT / name).read_bytes(), 0o644)
 
     with tempfile.TemporaryDirectory(prefix="OpenTheremin Bridge smoke ") as scratch:

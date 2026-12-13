@@ -41,6 +41,8 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 install -m 755 "$binary_dir/opentheremin-bridge-gui" "$contents/MacOS/"
 install -m 755 "$binary_dir/opentheremin-bridge" "$contents/MacOS/"
 install -m 644 "$project/LICENSE" "$project/docs/releasing.md" "$contents/Resources/"
+install -m 644 "$project/companion/phone-theremin.html" "$contents/Resources/"
+install -m 644 "$project/companion/phone-theremin.html" "$scratch/image/"
 short_version="${version%%[-+]*}"
 cat > "$contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -75,6 +77,8 @@ mounted=true
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 installed="$scratch/Installed Applications/$app_name"
 ditto "$mount/$app_name" "$installed"
+cmp "$project/companion/phone-theremin.html" "$installed/Contents/Resources/phone-theremin.html"
+cmp "$project/companion/phone-theremin.html" "$mount/phone-theremin.html"
 hdiutil detach "$mount"
 mounted=false
 codesign --verify --deep --strict "$installed"
