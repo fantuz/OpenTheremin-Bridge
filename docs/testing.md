@@ -24,6 +24,14 @@ case-insensitive matches, unique substring matches, ambiguity rejection and
 safe automatic serial selection. Tests must never depend on the developer's
 actual COM or MIDI devices.
 
+The macOS serial fixtures check that matching callout and dial-in paths
+count as one candidate, explicit dial-in paths remain usable, and two
+physical devices still require a choice. On macOS, an integration test
+creates a temporary CoreMIDI destination and checks that `list` and the GUI
+discovery worker both see it. The test needs no IAC configuration and sends
+no MIDI traffic. Verify live forwarding separately with a receiver and a
+Theremin using the [Mac setup](releasing.md#macos-apple-silicon-and-intel).
+
 The CLI tests exercise the MIDI discovery deadline with both a normally
 exiting child process and a deliberately stalled one. For the timeout case,
 check that the child is terminated and reaped. On Windows Sandbox, a

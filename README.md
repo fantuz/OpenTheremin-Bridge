@@ -135,7 +135,15 @@ opt-in and intentionally verbose, so leave it off for normal low-latency use.
 
 ## Troubleshooting
 
-- **No MIDI output:** verify that the bridge owns the correct COM port, the baud
+- **Two Mac serial paths for one Theremin**. If an older build lists
+  `/dev/cu.usbserial-1420` and `/dev/tty.usbserial-1420`, select the
+  `/dev/cu.` path. The suffix varies by device and USB port.
+- **No MIDI output on macOS**. Bridge sends to an existing CoreMIDI destination.
+  In **Audio MIDI Setup → Window → Show MIDI Studio**, double-click **IAC Driver**.
+  Check **Device is online**, add a bus if needed, and click **Apply**.
+  In Bridge, select **Refresh ports** and choose the bus as output. Select
+  the same bus as input in your receiving app. [Mac setup and diagnostics](docs/releasing.md#macos-apple-silicon-and-intel)
+- **No MIDI output on Windows**. Verify that the bridge owns the correct COM port, the baud
   is 31,250, and the MIDI output name is the loopMIDI port that the receiver has
   opened.
 - **`F2`, `F6`, random Program Changes:** stop the bridge and verify the firmware

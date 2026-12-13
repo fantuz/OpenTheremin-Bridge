@@ -120,7 +120,13 @@ impl Worker {
         let (timeout, message) = if discovering {
             (
                 DISCOVERY_TIMEOUT,
-                "MIDI output discovery timed out. Check loopMIDI and refresh.",
+                if cfg!(target_os = "macos") {
+                    "MIDI discovery timed out. Check Audio MIDI Setup and select Refresh ports."
+                } else if cfg!(windows) {
+                    "MIDI output discovery timed out. Check loopMIDI and refresh."
+                } else {
+                    "MIDI discovery timed out. Check ALSA Sequencer and select Refresh ports."
+                },
             )
         } else {
             (CONNECTION_TIMEOUT, CONNECTION_TIMEOUT_MESSAGE)

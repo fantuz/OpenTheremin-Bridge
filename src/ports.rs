@@ -135,6 +135,10 @@ impl Error for PortSelectionError {}
 ///
 /// Returns an error when the platform serial-port API cannot be queried.
 pub fn serial_ports() -> Result<Vec<SerialDescriptor>> {
+    serial_ports_for(None)
+}
+
+fn serial_ports_for(selector: Option<&str>) -> Result<Vec<SerialDescriptor>> {
     let mut descriptors = serialport::available_ports()
         .context("could not enumerate serial ports")?
         .into_iter()
@@ -166,8 +170,26 @@ pub fn serial_ports() -> Result<Vec<SerialDescriptor>> {
         })
         .collect::<Vec<_>>();
 
+    if cfg!(target_os = "macos") {
+        prefer_callout_ports(&mut descriptors, selector);
+    }
     descriptors.sort_by_key(|descriptor| natural_port_name(&descriptor.name));
     Ok(descriptors)
+}
+
+// IOKit exposes callout and dial-in paths for the same serial interface.
+// Keep an explicitly requested dial-in path working for existing CLI users.
+fn prefer_callout_ports(ports: &mut Vec<SerialDescriptor>, selector: Option<&str>) {
+    let callouts = ports
+        .iter()
+        .filter_map(|port| port.name.strip_prefix("/dev/cu.").map(str::to_owned))
+        .collect::<std::collections::HashSet<_>>();
+    ports.retain(|port| {
+        let Some(suffix) = port.name.strip_prefix("/dev/tty.") else {
+            return true;
+        };
+        !callouts.contains(suffix) || selector.is_some_and(|s| port.name.eq_ignore_ascii_case(s))
+    });
 }
 
 /// Enumerates the MIDI output ports currently visible to the operating system.
@@ -198,7 +220,7 @@ pub fn midi_output_names() -> Result<Vec<String>> {
 /// Returns an error when enumeration fails, no port matches, or the selector is
 /// ambiguous.
 pub fn resolve_serial(selector: &str) -> Result<String> {
-    let descriptors = serial_ports()?;
+    let descriptors = serial_ports_for(Some(selector))?;
     Ok(select_serial_descriptor(&descriptors, selector)?.name)
 }
 
@@ -306,7 +328,14 @@ pub fn format_midi_outputs(names: &[String]) -> String {
         .enumerate()
         .map(|(index, name)| format!("{index}: {name}"))
         .collect::<Vec<_>>();
-    format_list("MIDI outputs", &indexed)
+    let mut listing = format_list("MIDI outputs", &indexed);
+    if cfg!(target_os = "macos") && names.is_empty() {
+        listing.push_str("  In Audio MIDI Setup > Window > Show MIDI Studio, open IAC Driver.\n");
+        listing.push_str(
+            "  Check “Device is online”, add a bus if needed, click Apply and run list again.\n",
+        );
+    }
+    listing
 }
 
 fn select_serial_automatically(
@@ -423,6 +452,71 @@ mod tests {
         assert!(matches!(
             select_name(&names, "com", "serial port").unwrap_err(),
             PortSelectionError::Ambiguous { .. }
+        ));
+    }
+
+    #[test]
+    fn iac_hint_is_only_for_empty_mac_midi_lists() {
+        let empty = format_midi_outputs(&[]);
+        assert!(empty.starts_with("MIDI outputs:\n  (none)\n"));
+        assert_eq!(empty.contains("IAC Driver"), cfg!(target_os = "macos"));
+        assert_eq!(
+            format_midi_outputs(&["Theremin".to_owned()]),
+            "MIDI outputs:\n  0: Theremin\n"
+        );
+    }
+
+    #[test]
+    fn macos_pair_is_one_candidate_for_discovery_auto_and_partial_selection() {
+        let mut cu = serial("/dev/cu.usbserial-1420");
+        cu.usb_vid = Some(CH340_VENDOR_ID);
+        let mut tty = cu.clone();
+        tty.name = "/dev/tty.usbserial-1420".to_owned();
+        for selector in [None, Some("auto"), Some("usbserial-1420")] {
+            for mut ports in [vec![tty.clone(), cu.clone()], vec![cu.clone(), tty.clone()]] {
+                prefer_callout_ports(&mut ports, selector);
+                assert_eq!(ports, [cu.clone()]);
+                if let Some(query) = selector {
+                    assert_eq!(select_serial_descriptor(&ports, query).unwrap(), cu);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn macos_explicit_dial_in_path_still_works() {
+        let path = "/dev/tty.usbserial-1420";
+        let mut ports = vec![serial("/dev/cu.usbserial-1420"), serial(path)];
+        prefer_callout_ports(&mut ports, Some(path));
+        assert_eq!(select_serial_descriptor(&ports, path).unwrap().name, path);
+    }
+
+    #[test]
+    fn macos_keeps_unpaired_ports_and_distinct_devices() {
+        let mut ports = [
+            "/dev/tty.usbserial-1420",
+            "/dev/cu.usbserial-1420",
+            "/dev/tty.usbserial-142",
+            "/dev/cu.usbserial-1430",
+            "/dev/ttyUSB0",
+        ]
+        .map(serial)
+        .to_vec();
+        ports[1].usb_vid = Some(CH340_VENDOR_ID);
+        ports[3].usb_vid = Some(CH340_VENDOR_ID);
+        prefer_callout_ports(&mut ports, None);
+        assert_eq!(
+            ports.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            [
+                "/dev/cu.usbserial-1420",
+                "/dev/tty.usbserial-142",
+                "/dev/cu.usbserial-1430",
+                "/dev/ttyUSB0"
+            ]
+        );
+        assert!(matches!(
+            select_serial_descriptor(&ports, "auto"),
+            Err(PortSelectionError::Ambiguous { .. })
         ));
     }
 

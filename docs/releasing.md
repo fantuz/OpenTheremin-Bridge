@@ -84,11 +84,36 @@ Open the DMG, drag **OpenTheremin Bridge** into **Applications**, and open it
 from Finder. From a portable archive, run `./opentheremin-bridge-gui` from the
 extracted folder.
 
-In Audio MIDI Setup, show MIDI Studio. Open IAC Driver, bring the device
-online, and add a bus. Select the bus as an input in your receiving application.
-The bridge sees the bus as a CoreMIDI destination. For Apple’s setup instructions,
-see [Transfer MIDI information between apps](https://support.apple.com/guide/audio-midi-setup/transfer-midi-information-between-apps-ams1013/mac).
-In the desktop app, choose the USB serial device and IAC bus, then start the bridge.
+The USB serial input and MIDI output are independent. Bridge lists existing
+CoreMIDI destinations. For a receiver on the same Mac, use the built-in
+[IAC Driver](https://support.apple.com/en-ca/guide/audio-midi-setup/ams1013/mac).
+
+1. Open **Audio MIDI Setup → Window → Show MIDI Studio**. Double-click **IAC Driver**.
+2. Check **Device is online**. Use an existing bus or add one with **+**.
+   Make sure it has MIDI In and Out connectors, then click **Apply**.
+3. In Bridge, click **Refresh ports**. Choose the Theremin's `/dev/cu.` path
+   and the IAC bus. Choose **Decoded** if you want to see the incoming messages.
+4. Select **Start bridge**. Select that same IAC bus as the **input** in
+   the receiving app. Move your hand near each antenna to check both ends.
+
+macOS can expose a callout path (`/dev/cu.`) and a dial-in path (`/dev/tty.`)
+for one interface. With v0.2.2, choose the callout path explicitly if both
+appear with the same suffix. Newer builds group the pair for discovery and
+automatic selection. An explicit full dial-in path still works.
+
+If the output menu stays empty, run this command for a DMG install.
+
+```sh
+"/Applications/OpenTheremin Bridge.app/Contents/MacOS/opentheremin-bridge" list
+```
+
+`MIDI outputs` followed by `(none)` means the scan completed with no destinations.
+Recheck that the IAC bus is online and click **Apply**. If the CLI shows the
+bus but the GUI does not, refresh the GUI and record both results. A timeout
+or `MIDI outputs unavailable` indicates a discovery error. Include the full
+message and macOS version when reporting it.
+
+From a portable archive, run the following in the extracted directory.
 
 ```sh
 ./opentheremin-bridge list

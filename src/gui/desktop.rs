@@ -201,7 +201,10 @@ impl BridgeWindow {
                 "Select a serial input",
                 "Choose the USB serial device assigned to your Theremin.",
             ),
-            Phase::Idle if self.midi_selection.is_none() => ("Select a MIDI output", midi_hint()),
+            Phase::Idle if self.midi_selection.is_none() => (
+                "Select a MIDI output",
+                "Choose the destination your receiving app uses as its MIDI input.",
+            ),
             Phase::Idle => ("Ready", ""),
         };
         let detail = if self.status.is_empty() {
@@ -410,7 +413,7 @@ fn select_port(
 
 fn midi_hint() -> &'static str {
     if cfg!(target_os = "macos") {
-        "For routing to another app, enable an IAC bus in Audio MIDI Setup and refresh ports."
+        "Audio MIDI Setup → Window → Show MIDI Studio → IAC Driver. Check “Device is online”, add a bus if needed, click Apply, then Refresh ports."
     } else {
         "Start an ALSA Sequencer receiver or connect a MIDI device, then refresh ports."
     }
