@@ -12,6 +12,7 @@ keywords = ["midi", "serial", "theremin", "arduino"]
 categories = ["command-line-utilities", "multimedia::audio"]
 
 [features]
+windows-midi-services = []
 gui = ["dep:eframe", "dep:native-windows-gui", "dep:serde", "dep:serde_json"]
 
 [[bin]]

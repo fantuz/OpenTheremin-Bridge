@@ -6,8 +6,10 @@ use std::time::Duration;
 
 use anyhow::Result;
 use native_windows_gui as nwg;
-use opentheremin_bridge::runtime::MonitorMode;
+use opentheremin_bridge::runtime::{DEFAULT_VIRTUAL_PORT_NAME, MidiTarget, MonitorMode};
 
+#[cfg(feature = "windows-midi-services")]
+use super::worker::VirtualDiscovery;
 use super::worker::{Event, Worker};
 
 const WINDOW_WIDTH: u32 = 534;
@@ -31,6 +33,9 @@ struct State {
     phase: Phase,
     worker: Option<Worker>,
     serial_ports: Vec<(String, bool)>,
+    midi_targets: Vec<MidiTarget>,
+    #[cfg(feature = "windows-midi-services")]
+    virtual_discovery: VirtualDiscovery,
     has_detail: bool,
     monitor_lines: VecDeque<String>,
 }
@@ -233,17 +238,18 @@ impl BridgeWindow {
         if self.state.borrow().phase != Phase::Idle {
             return;
         }
+        #[cfg(feature = "windows-midi-services")]
+        {
+            self.state.borrow_mut().virtual_discovery = VirtualDiscovery::start();
+        }
         self.launch(Worker::discover(), Phase::Discovering, "Finding ports…");
     }
 
     fn start(&self) {
-        if self.state.borrow().phase != Phase::Idle {
-            return;
-        }
         let Some(serial) = self.selected_serial() else {
             return;
         };
-        let Some(midi) = self.midi.selection_string() else {
+        let Some(midi) = self.available_midi() else {
             return;
         };
         let mode = self.monitor_mode();
@@ -252,11 +258,14 @@ impl BridgeWindow {
             self.monitor_output.set_text("Waiting for MIDI…");
         }
         self.counters.set_text("");
-        self.launch(
-            Worker::start(&serial, &midi, mode),
-            Phase::Starting,
-            "Connecting…",
-        );
+        let worker = match midi {
+            MidiTarget::Existing(name) => Worker::start(&serial, &name, mode),
+            #[cfg(feature = "windows-midi-services")]
+            MidiTarget::Virtual(name) => Worker::start_virtual(&serial, &name, mode),
+            #[cfg(not(feature = "windows-midi-services"))]
+            MidiTarget::Virtual(_) => return,
+        };
+        self.launch(worker, Phase::Starting, "Connecting…");
         if self.stop.enabled() {
             self.stop.set_focus();
         }
@@ -306,6 +315,14 @@ impl BridgeWindow {
     }
 
     fn poll(&self) {
+        #[cfg(feature = "windows-midi-services")]
+        {
+            let changed = self.state.borrow_mut().virtual_discovery.poll();
+            if changed && self.state.borrow().phase == Phase::Idle && self.virtual_selected() {
+                self.show_selection_help();
+                self.update_controls();
+            }
+        }
         let events = self
             .state
             .borrow_mut()
@@ -332,8 +349,14 @@ impl BridgeWindow {
                     state.has_detail = false;
                     drop(state);
                     self.status.set_text("Connected");
-                    self.detail
-                        .set_text("Move a hand near either antenna to send MIDI.");
+                    if self.virtual_selected() {
+                        self.detail.set_text(&format!(
+                            "Select {DEFAULT_VIRTUAL_PORT_NAME} as the MIDI input in your receiver."
+                        ));
+                    } else {
+                        self.detail
+                            .set_text("Move a hand near either antenna to send MIDI.");
+                    }
                 }
                 Event::Stats {
                     forwarded,
@@ -453,17 +476,17 @@ impl BridgeWindow {
 
     fn set_ports(&self, serial: Vec<(String, bool)>, midi: Vec<String>) {
         let old_serial = self.selected_serial();
-        let old_midi = self.midi.selection_string();
+        let (targets, midi_selection) = midi_choices(midi, self.selected_midi().as_ref());
         let serial_selection = old_serial
             .and_then(|name| serial.iter().position(|(port, _)| *port == name))
             .or_else(|| unique_theremin(&serial));
-        let midi_selection = old_midi
-            .and_then(|name| midi.iter().position(|port| *port == name))
-            .or_else(|| {
-                ["loopMIDI Port", "Theremin OUT"]
-                    .into_iter()
-                    .find_map(|name| midi.iter().position(|port| port.eq_ignore_ascii_case(name)))
-            });
+        let midi_labels = targets
+            .iter()
+            .map(|target| match target {
+                MidiTarget::Existing(name) => name.clone(),
+                MidiTarget::Virtual(name) => format!("Create virtual port — {name}"),
+            })
+            .collect();
         let serial_labels = serial
             .iter()
             .map(|(name, candidate)| {
@@ -474,11 +497,28 @@ impl BridgeWindow {
                 }
             })
             .collect();
-        self.state.borrow_mut().serial_ports = serial;
+        let mut state = self.state.borrow_mut();
+        state.serial_ports = serial;
+        state.midi_targets = targets;
+        drop(state);
         drop(self.serial.set_collection(serial_labels));
         self.serial.set_selection(serial_selection);
-        drop(self.midi.set_collection(midi));
+        drop(self.midi.set_collection(midi_labels));
         self.midi.set_selection(midi_selection);
+    }
+
+    fn selected_midi(&self) -> Option<MidiTarget> {
+        let index = self.midi.selection()?;
+        self.state.borrow().midi_targets.get(index).cloned()
+    }
+
+    fn available_midi(&self) -> Option<MidiTarget> {
+        self.selected_midi()
+            .filter(|target| self.state.borrow().route_available(target))
+    }
+
+    fn virtual_selected(&self) -> bool {
+        matches!(self.selected_midi(), Some(MidiTarget::Virtual(_)))
     }
 
     fn selected_serial(&self) -> Option<String> {
@@ -491,6 +531,23 @@ impl BridgeWindow {
     }
 
     fn show_selection_help(&self) {
+        #[cfg(feature = "windows-midi-services")]
+        if self.virtual_selected() {
+            match &self.state.borrow().virtual_discovery {
+                VirtualDiscovery::Idle | VirtualDiscovery::Checking(_) => {
+                    self.status.set_text("Checking Windows MIDI…");
+                    self.detail
+                        .set_text("You can still choose an existing MIDI output.");
+                    return;
+                }
+                VirtualDiscovery::Unavailable(reason) => {
+                    self.status.set_text("Virtual port unavailable");
+                    self.detail.set_text(reason);
+                    return;
+                }
+                VirtualDiscovery::Ready => {}
+            }
+        }
         if self.serial.len() == 0 {
             self.status.set_text("No serial input found");
             self.detail
@@ -505,8 +562,18 @@ impl BridgeWindow {
                 .set_text("Choose the COM port assigned to your Theremin.");
         } else if self.midi.selection().is_none() {
             self.status.set_text("Select a MIDI output");
+            #[cfg(feature = "windows-midi-services")]
+            self.detail.set_text(
+                "Create a virtual port with Windows MIDI Services or choose an existing output.",
+            );
+            #[cfg(not(feature = "windows-midi-services"))]
             self.detail
                 .set_text("Select the destination. For MIDI-OX, use a loopMIDI port.");
+        } else if self.virtual_selected() {
+            self.status.set_text("Ready");
+            self.detail.set_text(&format!(
+                "Start the bridge, then select {DEFAULT_VIRTUAL_PORT_NAME} as your MIDI input."
+            ));
         } else {
             self.status.set_text("Ready");
             self.detail
@@ -521,14 +588,52 @@ impl BridgeWindow {
         self.midi.set_enabled(idle && self.midi.len() > 0);
         self.monitor.set_enabled(idle);
         self.refresh.set_enabled(idle);
-        self.start.set_enabled(
-            idle && self.serial.selection().is_some() && self.midi.selection().is_some(),
-        );
+        self.start
+            .set_enabled(self.serial.selection().is_some() && self.available_midi().is_some());
         self.stop.set_enabled(matches!(
             phase,
             Phase::Starting | Phase::Connected | Phase::Reconnecting
         ));
     }
+}
+
+impl State {
+    fn route_available(&self, target: &MidiTarget) -> bool {
+        if self.phase != Phase::Idle {
+            return false;
+        }
+        match target {
+            MidiTarget::Existing(_) => true,
+            #[cfg(feature = "windows-midi-services")]
+            MidiTarget::Virtual(_) => matches!(self.virtual_discovery, VirtualDiscovery::Ready),
+            #[cfg(not(feature = "windows-midi-services"))]
+            MidiTarget::Virtual(_) => false,
+        }
+    }
+}
+
+fn midi_choices(
+    names: Vec<String>,
+    previous: Option<&MidiTarget>,
+) -> (Vec<MidiTarget>, Option<usize>) {
+    let mut targets: Vec<_> = names.into_iter().map(MidiTarget::Existing).collect();
+    if cfg!(feature = "windows-midi-services") {
+        targets.push(MidiTarget::Virtual(DEFAULT_VIRTUAL_PORT_NAME.to_owned()));
+    }
+    // Only an explicit selection can opt in to creating a port. Preserve that
+    // choice on refresh, even if a real endpoint has the same display name.
+    let selection = previous
+        .and_then(|old| targets.iter().position(|target| target == old))
+        .or_else(|| {
+            ["loopMIDI Port", "Theremin OUT"]
+                .into_iter()
+                .find_map(|preferred| {
+                    targets.iter().position(|target| {
+                        matches!(target, MidiTarget::Existing(name) if name.eq_ignore_ascii_case(preferred))
+                    })
+                })
+        });
+    (targets, selection)
 }
 
 fn unique_theremin(ports: &[(String, bool)]) -> Option<usize> {
@@ -538,4 +643,42 @@ fn unique_theremin(ports: &[(String, bool)]) -> Option<usize> {
         .filter(|(_, (_, candidate))| *candidate);
     let (index, _) = candidates.next()?;
     candidates.next().is_none().then_some(index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_output_preferences_are_retained() {
+        let outputs = vec!["Theremin OUT".into(), "LOOPMIDI PORT".into()];
+        assert_eq!(midi_choices(outputs.clone(), None).1, Some(1));
+        let selected = MidiTarget::Existing("Theremin OUT".into());
+        assert_eq!(midi_choices(outputs, Some(&selected)).1, Some(0));
+        assert!(State::default().route_available(&selected));
+        assert_eq!(midi_choices(vec!["Other".into()], None).1, None);
+        let (targets, selection) = midi_choices(vec![], None);
+        assert_eq!(selection, None);
+        assert_eq!(
+            targets.len(),
+            usize::from(cfg!(feature = "windows-midi-services"))
+        );
+    }
+
+    #[cfg(feature = "windows-midi-services")]
+    #[test]
+    fn virtual_choice_is_explicit_and_independent_of_probe_and_display_names() {
+        let virtual_port = MidiTarget::Virtual(DEFAULT_VIRTUAL_PORT_NAME.to_owned());
+        let real_port = MidiTarget::Existing(DEFAULT_VIRTUAL_PORT_NAME.to_owned());
+        let names = vec![DEFAULT_VIRTUAL_PORT_NAME.to_owned(), "loopMIDI Port".into()];
+        assert_eq!(midi_choices(names.clone(), Some(&real_port)).1, Some(0));
+        assert_eq!(midi_choices(names, Some(&virtual_port)).1, Some(2));
+        let mut state = State::default();
+        assert!(!state.route_available(&virtual_port));
+        state.virtual_discovery = VirtualDiscovery::Unavailable("Missing runtime".into());
+        assert!(!state.route_available(&virtual_port));
+        assert!(state.route_available(&real_port));
+        state.virtual_discovery = VirtualDiscovery::Ready;
+        assert!(state.route_available(&virtual_port));
+    }
 }

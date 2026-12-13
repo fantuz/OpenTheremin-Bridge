@@ -8,6 +8,8 @@ use super::*;
 // simulated clock during a connection, so startup tests never race real time.
 enum Step {
     MidiMissing,
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    HostFailure,
     SerialBusy,
     Bytes(&'static [u8]),
     Timeout,
@@ -85,6 +87,12 @@ impl Read for SerialInput {
 impl MidiSink for Output {
     fn send(&mut self, bytes: &[u8]) -> Result<()> {
         let mut steps = self.0.steps.borrow_mut();
+        #[cfg(all(windows, feature = "windows-midi-services"))]
+        if matches!(steps.front(), Some(Step::HostFailure)) {
+            steps.pop_front();
+            return Err(io::Error::from(io::ErrorKind::BrokenPipe))
+                .context(windows_midi::HostFailure);
+        }
         if matches!(steps.front(), Some(FailSend)) {
             steps.pop_front();
             bail!("MIDI endpoint disappeared");
@@ -109,6 +117,11 @@ impl Backend for FakeBackend {
 
     fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Output, String)> {
         let mut steps = self.script.steps.borrow_mut();
+        #[cfg(all(windows, feature = "windows-midi-services"))]
+        if matches!(steps.front(), Some(Step::HostFailure)) {
+            steps.pop_front();
+            return Err(anyhow!("host failed to start")).context(windows_midi::HostFailure);
+        }
         if matches!(steps.front(), Some(MidiMissing)) {
             steps.pop_front();
             bail!("MIDI endpoint unavailable");
@@ -189,7 +202,11 @@ fn controller_values_keep_all_sixteen_channels_including_running_status() {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "linux",
+    all(windows, feature = "windows-midi-services")
+))]
 fn virtual_config() -> BridgeConfig {
     BridgeConfig {
         midi_output_selector: MidiTarget::Virtual(DEFAULT_VIRTUAL_PORT_NAME.into()),
@@ -197,7 +214,11 @@ fn virtual_config() -> BridgeConfig {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "linux",
+    all(windows, feature = "windows-midi-services")
+))]
 #[test]
 fn virtual_source_keeps_subscribers_and_releases_notes_across_serial_loss() {
     let mut backend = FakeBackend::new([
@@ -220,7 +241,11 @@ fn virtual_source_keeps_subscribers_and_releases_notes_across_serial_loss() {
     assert_eq!(output[0][4], [0xBF, 18, 46]);
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "linux",
+    all(windows, feature = "windows-midi-services")
+))]
 #[test]
 fn virtual_source_is_recreated_after_midi_failure_without_replay() {
     let mut backend = FakeBackend::new([
@@ -235,6 +260,38 @@ fn virtual_source_is_recreated_after_midi_failure_without_replay() {
     assert_eq!(stats.reconnects, 2);
     let output = backend.script.output.borrow();
     assert_eq!(output.as_slice(), [vec![], vec![vec![0xB1, 18, 10]]]);
+}
+
+#[cfg(all(windows, feature = "windows-midi-services"))]
+#[test]
+fn windows_host_failure_stops_retries_but_usb_disconnect_reuses_the_source() {
+    let mut startup = FakeBackend::new([Step::HostFailure]);
+    let error = startup.run(&virtual_config()).unwrap_err();
+    assert!(error.is::<windows_midi::HostFailure>());
+    assert_eq!(error.root_cause().to_string(), "host failed to start");
+    assert_eq!(startup.delays, [] as [Duration; 0]);
+    assert!(startup.script.output.borrow().is_empty());
+
+    // Both pipes fail with BrokenPipe. Only the host error carries the typed
+    // context, which must survive the runtime's extra MIDI output context.
+    let mut backend = FakeBackend::new([
+        SerialBusy,
+        Bytes(&[0xB1, 7, 80]),
+        Unplug,
+        Bytes(&[0xB1, 18, 10]),
+        Step::HostFailure,
+    ]);
+    let error = backend.run(&virtual_config()).unwrap_err();
+    assert!(error.is::<windows_midi::HostFailure>());
+    assert_eq!(
+        error.downcast_ref::<io::Error>().unwrap().kind(),
+        io::ErrorKind::BrokenPipe
+    );
+    assert_eq!(backend.delays, [INITIAL_RECONNECT_DELAY; 2]);
+    assert_eq!(
+        backend.script.output.borrow().as_slice(),
+        [vec![vec![0xB1, 7, 80]]]
+    );
 }
 
 #[test]
@@ -252,6 +309,12 @@ fn virtual_target_validation_is_separate_from_existing_destination_names() {
         validate(&"x".repeat(63)).is_ok(),
         cfg!(any(target_os = "macos", target_os = "linux"))
     );
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    {
+        assert!(validate(&"x".repeat(31)).is_ok());
+        assert!(validate(&"x".repeat(32)).is_err());
+        assert!(validate("a\\b").is_err());
+    }
     assert!(
         validate_config(&BridgeConfig {
             midi_output_selector: MidiTarget::Existing(DEFAULT_VIRTUAL_PORT_NAME.into()),

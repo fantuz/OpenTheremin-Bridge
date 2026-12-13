@@ -121,6 +121,24 @@ jobs:
           ./scripts/smoke-windows-release.ps1
           -Binary target/release/opentheremin-bridge.exe
           -ChecksumFile target/release/opentheremin-bridge.exe.sha256
+      - name: Check the optional Windows MIDI host and the standard GUI build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo test --locked --all-targets --features gui
+          if ($LASTEXITCODE) { throw 'Standard build failed' }
+          ./scripts/build-windows-midi.ps1 -OutputDir target/release
+          # Server CI must decline the optional route without loading a preview
+          # runtime. Actual virtual device tests require a Windows 11 client.
+          $listing = & ./target/release/opentheremin-bridge.exe list
+          $listing
+          if ($LASTEXITCODE -or !($listing -match '^Virtual MIDI unavailable: Windows MIDI Services requires Windows 11')) {
+            throw 'Expected the Windows Server diagnostic'
+          }
+          if (Test-Path target/release/Windows.Devices.Midi2.*) { throw 'Unexpected preview runtime' }
+          $hostExe = Get-Item target/release/opentheremin-midi-host.exe
+          $hash = (Get-FileHash $hostExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($hostExe.Name)" | Set-Content "$($hostExe.FullName).sha256" -Encoding ascii
       - name: Upload Windows static-CRT candidate
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -136,6 +154,9 @@ jobs:
             target/release/opentheremin-bridge.exe.sha256
             target/release/opentheremin-bridge-gui.exe
             target/release/opentheremin-bridge-gui.exe.sha256
+            target/release/opentheremin-midi-host.exe
+            target/release/opentheremin-midi-host.exe.sha256
+            docs/windows-midi-services.md
             scripts/verify-windows-static-crt.ps1
             scripts/smoke-windows-release.ps1
             README.md

@@ -38,6 +38,10 @@ signature and ships without Apple notarization.
 
 ## Desktop quick start
 
+**Windows 11 preview** — An optional [Windows MIDI Services build](docs/windows-midi-services.md)
+can create **OpenTheremin MIDI** directly. Check the Windows shutdown warning
+before testing. The instructions below apply to the stable downloads.
+
 1. Connect the Theremin and close any app that owns its serial port.
    On Windows, start loopMIDI and create a port such as `Theremin OUT`.
 2. Open **OpenTheremin Bridge** from the installed app menu, or run
@@ -226,7 +230,7 @@ your host. The desktop executable is `target/release/opentheremin-bridge-gui`
 
 - Parser, reconnect and latency design [Architecture](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/architecture.md)
 - Paired firmware profiles and release provenance [Firmware compatibility](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/firmware-compatibility.md)
-- Native Windows 11 endpoint roadmap [Windows MIDI Services](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-midi-services.md)
+- [Windows 11 virtual MIDI preview and compatibility checks](docs/windows-midi-services.md)
 - Static CRT, dependency inspection and clean-machine tests [Windows packaging](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-packaging.md)
 - Contribution and review requirements [Contributing](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/CONTRIBUTING.md)
 

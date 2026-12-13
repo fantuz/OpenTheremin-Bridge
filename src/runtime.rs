@@ -15,12 +15,26 @@ use crate::ports::{resolve_serial, select_name, serial_ports};
 mod notes;
 use notes::ActiveNotes;
 
+#[cfg(any(test, all(windows, feature = "windows-midi-services")))]
+mod ump;
+#[cfg(all(windows, feature = "windows-midi-services"))]
+mod windows_midi;
+#[cfg(all(windows, feature = "windows-midi-services"))]
+pub use windows_midi::windows_virtual_status;
+
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
 #[path = "../tests/fixtures/uart_contract.rs"]
 mod uart_contract;
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    test,
+    any(
+        target_os = "macos",
+        target_os = "linux",
+        all(windows, feature = "windows-midi-services")
+    )
+))]
 mod virtual_midi;
 
 const MIDI_CLIENT_NAME: &str = "OpenTheremin Bridge";
@@ -271,6 +285,10 @@ enum PortMatch {
 
 trait MidiSink {
     fn send(&mut self, bytes: &[u8]) -> Result<()>;
+
+    fn finish(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 impl MidiSink for MidiOutputConnection {
@@ -296,7 +314,10 @@ struct NativeBackend(PortMatch);
 
 impl Backend for NativeBackend {
     type Serial = Box<dyn serialport::SerialPort>;
+    #[cfg(not(all(windows, feature = "windows-midi-services")))]
     type Midi = MidiOutputConnection;
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    type Midi = windows_midi::Output;
 
     fn serial_name(&self, selector: &str) -> Result<String> {
         match self.0 {
@@ -313,6 +334,9 @@ impl Backend for NativeBackend {
     }
 
     fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Self::Midi, String)> {
+        #[cfg(all(windows, feature = "windows-midi-services"))]
+        return windows_midi::Output::connect(target, self.0);
+        #[cfg(not(all(windows, feature = "windows-midi-services")))]
         match target {
             MidiTarget::Existing(selector) => connect_midi_output(selector, self.0),
             MidiTarget::Virtual(name) => Ok((create_virtual_output(name)?, name.clone())),
@@ -358,6 +382,14 @@ fn run_bridge_reporting(
             backend,
             &mut report,
         );
+        #[cfg(all(windows, feature = "windows-midi-services"))]
+        if result
+            .as_ref()
+            .is_err_and(anyhow::Error::is::<windows_midi::HostFailure>)
+        {
+            // Retrying a stalled Windows service can create orphaned endpoints.
+            return result.map(|()| stats);
+        }
         // Keep subscribers attached across USB-only interruptions. External
         // destinations and failed sources must be reopened on the next attempt.
         if matches!(config.midi_output_selector, MidiTarget::Existing(_))
@@ -383,14 +415,21 @@ fn run_bridge_reporting(
         }
     }
 
+    if let Some((mut midi, _)) = output {
+        midi.finish()?;
+    }
     Ok(stats)
 }
 
 fn validate_config(config: &BridgeConfig) -> Result<()> {
     if let MidiTarget::Virtual(name) = &config.midi_output_selector {
-        if !cfg!(any(target_os = "macos", target_os = "linux")) {
+        if !cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            all(windows, feature = "windows-midi-services")
+        )) {
             bail!(
-                "Virtual MIDI sources require macOS or Linux. Select an existing MIDI output instead."
+                "Virtual MIDI is unavailable in this build. Select an existing output or use a Windows MIDI Services build."
             );
         }
         // Keep names within ALSA's 64-byte buffer, including the terminator.
@@ -398,6 +437,10 @@ fn validate_config(config: &BridgeConfig) -> Result<()> {
             bail!(
                 "Use a nonblank virtual MIDI port name of up to 63 bytes without control characters"
             );
+        }
+        #[cfg(all(windows, feature = "windows-midi-services"))]
+        if name.encode_utf16().count() > 31 || name.contains('\\') {
+            bail!("Use a Windows MIDI name of up to 31 UTF-16 units without backslashes");
         }
     }
     if config.baud == 0 {
@@ -549,7 +592,11 @@ fn create_virtual_output(name: &str) -> Result<MidiOutputConnection> {
         .map_err(|error| anyhow!("could not create virtual MIDI source {name:?}: {error}"))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "linux",
+    all(windows, feature = "windows-midi-services")
+)))]
 fn create_virtual_output(_name: &str) -> Result<MidiOutputConnection> {
     bail!("This platform requires an existing MIDI destination")
 }

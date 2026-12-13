@@ -1,73 +1,125 @@
-# Windows MIDI Services roadmap
+# Windows 11 virtual MIDI input for Bridge
 
-## Current decision
+This experimental build creates **OpenTheremin MIDI** without installing a
+driver or configuring loopMIDI. Use an existing WinMM output for performances
+until [issue #4](https://github.com/fantuz/OpenTheremin-Bridge/issues/4)
+has live receiver, restart and latency results. The stable Windows installer
+and portable ZIP continue to use WinMM.
 
-The first Windows release sends MIDI through WinMM to an existing loopMIDI
-port. This works with the user's current rekordbox workflow, avoids installing a
-new kernel driver, and retains compatibility with Windows 10 and older Windows
-11 configurations.
+## Before testing
 
-The bridge does not bundle, install or configure loopMIDI. It enumerates the
-MIDI outputs already visible to Windows and connects only to the destination
-the user selects.
+Use x64 Windows 11 25H2 (build 26200) or newer with current Windows updates,
+the [Windows MIDI Service](https://microsoft.github.io/MIDI/kb/minimum-requirements/),
+the virtual MIDI transport and [full API mode](https://microsoft.github.io/MIDI/kb/how-to-change-api-mode/).
+Full mode exposes the MIDI 1.0 input to WinMM apps. Bridge never switches API
+mode, installs a driver or restarts the service. Close other MIDI programs
+before testing device creation and removal on a new Windows build.
 
-## Why not require the new API immediately?
+**Known Windows issue.** Some systems can stop responding when a virtual
+device disconnects. A port can remain visible even after its host exits.
+Microsoft describes the [disconnect bug](https://github.com/microsoft/MIDI/issues/1047)
+and [phased fix](https://github.com/microsoft/MIDI/issues/1348#issuecomment-6963546344).
+A running service or a qualifying Windows build alone does not prove readiness.
+If Windows stops responding, stop testing. Save your work, close MIDI programs
+and restart Windows when convenient. Check Windows Update before testing again.
 
-[Windows MIDI Services](https://microsoft.github.io/MIDI/) provides modern MIDI
-1.0/2.0 transport APIs and supports app-owned virtual devices, but deployment
-depends on a compatible Windows 11 release and installed service/runtime. See
-Microsoft's [minimum requirements](https://microsoft.github.io/MIDI/kb/minimum-requirements/)
-and [virtual-device application guidance](https://microsoft.github.io/MIDI/kb/virtual-device-app/).
+## Build a private test folder
 
-Rekordbox visibility must also be proven. A virtual endpoint existing in the
-new service is not enough unless a WinMM-oriented receiver sees and can learn
-its messages through the compatibility layer.
+The optional host needs the Windows.Devices.Midi2 API. If the system provides
+it, omit `-WithPreviewRuntime`. Otherwise the switch below stages the x64
+[Microsoft preview](https://github.com/microsoft/MIDI/releases/tag/inbox-preview-15)
+next to the host for local evaluation. The script checks the package SHA-256.
+The preview DLL imports the Visual C++ v14 runtime even though both Bridge
+executables and the host use the static CRT. Keep the DLL and PRI local.
+Review [Microsoft's preview distribution terms](https://github.com/microsoft/MIDI/releases/tag/inbox-preview-11#developer-go-live-agreement)
+before considering distribution. CI and release packages exclude those files.
 
-## Backend boundary
+From the repository root in x64 PowerShell, with Rust MSVC, Visual Studio
+2022 C++ Build Tools and Windows SDK 10.0.26100 or newer installed, run
 
-The runtime keeps MIDI output behind a narrow interface with operations to:
+```powershell
+cargo build --locked --release --features gui,windows-midi-services
+./scripts/build-windows-midi.ps1 -OutputDir target/win11-preview -WithPreviewRuntime
+Copy-Item target/release/opentheremin-bridge*.exe target/win11-preview/
+./target/win11-preview/opentheremin-bridge.exe list
+```
 
-- enumerate stable endpoint identities and display names;
-- connect to exactly one endpoint;
-- send one complete MIDI 1.0 message;
-- report endpoint removal and send failures;
-- close deterministically.
+Keep the host and both Bridge executables together. Use a separate folder
+when testing the system API alone. A missing host, missing runtime, unsupported
+Windows version, disabled transport or failed diagnostic ping means the
+virtual route is unavailable. Existing destinations remain selectable.
 
-The parser and serial worker do not know whether the implementation is WinMM or
-Windows MIDI Services. Backend changes therefore cannot alter MIDI framing.
+## Connect
 
-## Implementation stages
+1. Open `target/win11-preview/opentheremin-bridge-gui.exe`. Select the
+   Theremin COM port and **Create virtual port — OpenTheremin MIDI**.
+   The Windows GUI never selects the virtual route automatically.
+2. Choose **Start bridge**. Wait for Windows to publish the input. Open or
+   rescan the receiving app and choose **OpenTheremin MIDI** as its input.
+   Keep any return route disabled.
+3. Choose **Stop bridge** to disconnect. After restarting Bridge, refresh
+   the receiving app and reselect the source if needed.
 
-1. **Baseline:** WinMM output through `midir`, loopMIDI supplied by the user.
-2. **Detection:** report whether Windows MIDI Services and its SDK/runtime are
-   available without making them mandatory.
-3. **Experimental feature:** compile a 64-bit Windows MIDI Services output and
-   app-owned virtual-device backend behind an explicit build/runtime switch.
-4. **Compatibility matrix:** test current supported Windows releases, MIDI-OX,
-   rekordbox and at least one additional DAW. Verify endpoint persistence,
-   hotplug and cleanup after crashes.
-5. **Promotion:** prefer the native endpoint only when availability and receiver
-   compatibility are proven; retain loopMIDI/WinMM as a fallback.
+For the command line, replace COM11 with the serial port from `list`.
 
-## Out of scope
+```powershell
+./target/win11-preview/opentheremin-bridge.exe run --serial COM11 --baud 31250 --virtual-midi --monitor decoded
+```
 
-The project will not create an unsigned virtual MIDI kernel driver. Driver
-installation, signing and system-wide lifecycle management introduce risks that
-are unnecessary while loopMIDI and first-party Windows MIDI Services exist.
+An optional name such as `--virtual-midi "Stage Left"` allows distinct sources.
+Use a unique name of up to 31 UTF-16 units and 63 UTF-8 bytes without
+backslashes or control characters. Use `--midi-out "loopMIDI Port"` to select
+an existing destination explicitly. Bridge never reroutes messages silently.
 
-The bridge also will not silently create persistent system endpoints. A future
-native endpoint must have an explicit name, ownership, cleanup behaviour and a
-visible setting controlling whether it persists.
+## Operation and failure handling
 
-## Acceptance criteria
+- The [virtual device](https://microsoft.github.io/MIDI/kb/virtual-device-app/)
+  uses one output function block, group zero and MIDI 1.0 compatibility. A
+  fresh product ID avoids reusing a device that Windows is still removing.
+  The display name stays the same. WinMM port numbers can change.
+- The shared parser expands running status and separates interleaved real-time
+  bytes before filtering. The Rust adapter encodes complete messages as MIDI
+  1.0 UMP, System or SysEx7. The host acknowledges each packet after the
+  Windows send succeeds. Only complete messages count as forwarded. Check
+  the receiver separately for delivery.
+- Serial loss releases tracked notes and sustain, drops partial frames and
+  preserves the open source during USB retries. Host startup or send failure
+  stops the native route without replaying messages or retrying a stuck
+  service. Start again manually after checking Windows.
+- A private pipe ties the host to the forwarding worker. Stop or worker exit
+  closes the pipe. The host removes its discovery plugin, disconnects the
+  endpoint and closes the session. The parent bounds opening (4 seconds),
+  each acknowledgment (500 ms) and shutdown (1.5 seconds). A host watchdog
+  covers a stalled disconnect after parent exit. Windows owns final endpoint
+  removal. No Bridge process can guarantee cleanup inside a stalled service.
 
-The Windows MIDI Services backend is ready for normal use only when:
+## Verification
 
-- it introduces no extra parser copies or message transformation;
-- three-byte CC delivery works at the current controller rate without loss;
-- two-byte Channel Pressure and interleaved realtime tests pass;
-- endpoint creation/removal is repeatable and leaves no orphaned devices;
-- rekordbox can select and learn the endpoint;
-- reconnect and shutdown behaviour match the WinMM baseline;
-- measured latency and tail jitter are no worse than loopMIDI within the stated
-  test tolerance.
+CI builds the isolated x64 host, checks static CRT imports and tests graceful
+refusal on Windows Server. Rust tests cover feature-on and standard builds.
+Windows Server cannot establish Windows 11 receiver compatibility.
+
+On a compatible client, after building the folder above, run the opt-in test
+with other MIDI apps closed. It touches only its new source and a WinMM
+listener. The serial stream is simulated. The test executable must sit next
+to the host so it uses the same discovery rules as Bridge.
+
+```powershell
+$artifacts = cargo test --locked --lib --all-features --no-run --message-format=json |
+    ForEach-Object { ConvertFrom-Json $_ } |
+    Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable }
+if ($LASTEXITCODE -or @($artifacts).Count -ne 1) { throw 'Expected one library test binary' }
+Copy-Item $artifacts.executable target/win11-preview/test-win.exe
+./target/win11-preview/test-win.exe --ignored --exact runtime::virtual_midi::virtual_source_survives_serial_reconnect --nocapture
+```
+
+The receiver checks every byte of 23 forwarded messages plus note and sustain
+cleanup, including CC7, CC18, channel pressure, timing clock, running status
+and all 16 channels. Inspect the input list after the test and on a second
+start. Check normal exit, forced worker exit and hotplug separately.
+
+Before promotion, verify MIDI-OX input and rekordbox Learn with a real
+controller, including reconnect and app restart. Compare identical controller
+streams at 31,250 baud via this route and loopMIDI. Record the Windows build,
+receiver, load, sample count, losses, median, p95, p99 and worst latency for
+each. Timing must use the same send and receiver boundaries for both routes.

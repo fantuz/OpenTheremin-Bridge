@@ -17,7 +17,11 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const DISCOVER_COMMAND: &str = "--internal-discover";
 pub(super) const RUN_COMMAND: &str = "--internal-forward";
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "linux",
+    all(windows, feature = "windows-midi-services")
+))]
 pub(super) const RUN_VIRTUAL_COMMAND: &str = "--internal-forward-virtual";
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(6);
@@ -54,6 +58,49 @@ pub(super) struct Worker {
     discovering: bool,
     stopping: bool,
     reported_error: bool,
+    stop_timeout: Duration,
+}
+
+// The optional host probe has its own timeout and must never hold up WinMM
+// discovery. Each refresh replaces the receiver so stale results are ignored.
+#[cfg(all(windows, feature = "windows-midi-services"))]
+#[derive(Default)]
+pub(super) enum VirtualDiscovery {
+    #[default]
+    Idle,
+    Checking(Receiver<Result<String>>),
+    Ready,
+    Unavailable(String),
+}
+
+#[cfg(all(windows, feature = "windows-midi-services"))]
+impl VirtualDiscovery {
+    pub(super) fn start() -> Self {
+        let (send, receive) = channel();
+        match thread::Builder::new()
+            .name("windows-midi-discovery".into())
+            .spawn(move || {
+                let _ = send.send(opentheremin_bridge::runtime::windows_virtual_status());
+            }) {
+            Ok(_) => Self::Checking(receive),
+            Err(error) => Self::Unavailable(format!("Could not check Windows MIDI. {error}")),
+        }
+    }
+
+    pub(super) fn poll(&mut self) -> bool {
+        let Self::Checking(receive) = self else {
+            return false;
+        };
+        *self = match receive.try_recv() {
+            Ok(Ok(_)) => Self::Ready,
+            Ok(Err(error)) => Self::Unavailable(error.to_string()),
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                Self::Unavailable("Windows MIDI check stopped. Select Refresh ports.".into())
+            }
+        };
+        true
+    }
 }
 
 impl Worker {
@@ -65,7 +112,11 @@ impl Worker {
         Self::forward(RUN_COMMAND, serial, midi, mode)
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "linux",
+        all(windows, feature = "windows-midi-services")
+    ))]
     pub(super) fn start_virtual(serial: &str, name: &str, mode: MonitorMode) -> Result<Self> {
         Self::forward(RUN_VIRTUAL_COMMAND, serial, name, mode)
     }
@@ -151,6 +202,18 @@ impl Worker {
             discovering,
             stopping: false,
             reported_error: false,
+            // Leave time for the optional host's bounded disconnect and error
+            // reporting before the GUI terminates the forwarding process.
+            stop_timeout: {
+                #[cfg(all(windows, feature = "windows-midi-services"))]
+                if arguments.first() == Some(&RUN_VIRTUAL_COMMAND) {
+                    Duration::from_secs(3)
+                } else {
+                    STOP_TIMEOUT
+                }
+                #[cfg(not(all(windows, feature = "windows-midi-services")))]
+                STOP_TIMEOUT
+            },
         })
     }
 
@@ -231,7 +294,7 @@ impl Worker {
     pub(super) fn stop(&mut self) {
         self.stopping = true;
         self.child.stdin.take();
-        self.deadline = Some((Instant::now() + STOP_TIMEOUT, "Stopping timed out."));
+        self.deadline = Some((Instant::now() + self.stop_timeout, "Stopping timed out."));
     }
 }
 
@@ -428,6 +491,31 @@ mod tests {
     use super::*;
     use opentheremin_bridge::parser::MidiParser;
 
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    #[test]
+    fn virtual_discovery_only_changes_on_result_or_disconnect() {
+        let (send, receive) = channel();
+        let mut probe = VirtualDiscovery::Checking(receive);
+        assert!(!probe.poll());
+        send.send(Ok("ready".into())).unwrap();
+        assert!(probe.poll());
+        assert!(matches!(probe, VirtualDiscovery::Ready));
+        assert!(!probe.poll());
+
+        let (send, receive) = channel();
+        let mut probe = VirtualDiscovery::Checking(receive);
+        send.send(Err(anyhow::anyhow!("Install the runtime.")))
+            .unwrap();
+        assert!(probe.poll());
+        assert!(
+            matches!(probe, VirtualDiscovery::Unavailable(reason) if reason == "Install the runtime.")
+        );
+
+        let mut probe = VirtualDiscovery::Checking(channel().1);
+        assert!(probe.poll());
+        assert!(matches!(probe, VirtualDiscovery::Unavailable(_)));
+    }
+
     #[test]
     fn shutdown_probe() {
         if std::env::var_os("OPENTHEREMIN_TEST_STOP_PIPE").is_some() {
@@ -461,6 +549,7 @@ mod tests {
             discovering: false,
             stopping: false,
             reported_error: false,
+            stop_timeout: STOP_TIMEOUT,
         };
         drop(worker);
         let mut log = String::new();
