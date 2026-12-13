@@ -162,48 +162,51 @@ servicing responsibilities and release evidence.
 
 ## Windows hardware smoke test
 
-The core Windows transport has been observed on a real controller at 31,250
-baud: CH340 serial opened with asserted DTR, decoded channel-2 CC messages were
-forwarded to loopMIDI, and parser/output-error counters remained zero. The
-items below remain the release checklist; that focused observation does not
-implicitly mark unrecorded rows complete.
+Test the [two Windows routes](windows-midi-services.md) one at a time
+on the same COM port. Use a controller running the 31,250-baud firmware,
+a working USB serial driver and MIDI-OX. Close Serial Monitor and any other
+converter. Start with monitoring set to **Decoded**.
 
-Prerequisites:
+| Route | Prepare before Start | Select as MIDI-OX input after Start | Expected after Stop |
+| --- | --- | --- | --- |
+| Existing loopMIDI | Start loopMIDI and choose its existing port in Bridge | The same port name | Port remains available while loopMIDI runs |
+| Built-in Windows MIDI | Select **Create virtual port — OpenTheremin MIDI** and check **Windows MIDI ready** | **OpenTheremin MIDI** | Bridge removes the port and the service stays responsive |
 
-- verified OpenTheremin controller firmware at 31,250 baud;
-- CH340 driver exposing the board as a COM port;
-- loopMIDI port named `Theremin OUT`;
-- MIDI-OX monitoring that port;
-- Arduino Serial Monitor and every other bridge closed.
+1. Start Bridge, wait for the startup grace period and select only the
+   matching input in MIDI-OX. Leave the matching output unselected.
+2. With fresh controller settings, move the volume-loop hand alone.
+   Confirm channel 2, CC7 (`B1 07 vv`). Then move the pitch-rod hand alone
+   and confirm CC18 (`B1 12 vv`). Record any saved channel or CC changes.
+3. Tap Mute. On the default channel, confirm `B1 7B 00` and `B1 78 00`.
+   A Note Off can precede them. Return to Play.
+4. Leave the instrument stationary for 60 seconds. Check for unexpected
+   `F2`, `F6`, Program Changes or growth in parser and output errors.
+5. Unplug and reconnect USB. Check that delivery resumes after startup
+   without a partial message. Record whether the receiver stayed subscribed.
+6. Stop Bridge and check the COM handle is free. Check the expected port
+   behavior above, restart Bridge and confirm delivery. Repeat once with
+   the receiver closed before Stop and once with it still listening.
+7. Confirm both assignments independently in the target application.
+   Record any need to rescan or relearn the input.
 
-Procedure:
-
-1. List ports and record the selected COM port and MIDI destination.
-2. Start the bridge with decoded monitoring enabled. Confirm that any bytes
-   discarded during the startup grace period are reported explicitly.
-3. Move only the volume-loop hand. Confirm channel-2 `B1 07 vv` and a smoothly
-   changing value.
-4. Move only the pitch-rod hand. Confirm channel-2 `B1 12 vv`.
-5. Tap Mute. Confirm `B1 7B 00` and `B1 78 00` (a Note Off can precede them).
-6. Leave the instrument stationary for 60 seconds. Confirm no `F2`, `F6`, random
-   Program Change or parser-error growth.
-7. Disconnect and reconnect USB. Confirm an explicit disconnected state,
-   automatic recovery and no partial MIDI message on reconnection.
-8. Stop the bridge. Confirm the process releases the COM and MIDI handles.
-
-Record the bridge version, firmware commit, Windows version, CH340 driver,
-loopMIDI version, selected endpoint names and MIDI-OX capture. Also record the
-firmware build definitions and SHA-256 of the exact HEX flashed; see the
-[firmware compatibility contract](firmware-compatibility.md).
+Record the Bridge version, firmware commit and HEX checksum, Windows build,
+CH340 driver, port names, receiver capture and the loopMIDI version or
+Windows MIDI API source. See the [firmware compatibility contract](firmware-compatibility.md).
 
 ## Latency measurement
 
-Software timestamps help diagnose batching but are not sufficient for an
-end-to-end claim. A release measurement should correlate:
+For a Windows comparison, use the same PC, USB port, firmware, input
+sequence and receiving app. Test one route at a time with the Bridge
+monitor off. Allow startup to finish before measuring. Record three
+events for each message on a common time base.
 
-1. the ATmega328P TX transition or complete third serial byte;
-2. the bridge's message-dispatch timestamp;
-3. receipt in a MIDI monitor or a test MIDI input callback.
+1. The first start bit on ATmega328P TX, or the end of the third byte.
+   State which reference you used, as only the first includes wire time.
+2. Bridge dispatch of the complete message.
+3. Receipt in a MIDI monitor or test MIDI input callback.
+
+Software timestamps alone cannot measure the full path. Count dropped
+and duplicate messages separately from latency.
 
 Report median, 95th and 99th percentile latency and the worst observed sample.
 Run the test both idle and under representative desktop load.

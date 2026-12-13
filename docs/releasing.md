@@ -29,8 +29,9 @@ Extract the archive, open a terminal in the extracted directory, and try
 `--version`, `--help` and `list` with the executable. The `list` command
 displays available serial ports and MIDI destinations. A headless environment
 can still list serial ports and report that MIDI outputs are unavailable.
-The `run` command requires the native MIDI service. On macOS and Linux,
-`--virtual-midi` creates a source even if the list of destinations is empty.
+On supported systems, `--virtual-midi` creates a source even when no existing
+destinations are listed. Windows users can instead select an existing
+WinMM output such as loopMIDI without the optional Microsoft API files.
 Close any serial monitor or other bridge that owns the USB serial port.
 
 The desktop app starts with its monitor off. Choose **Decoded** to see MIDI
@@ -41,9 +42,13 @@ messages sent to the selected destination.
 
 ### Windows x64
 
+**Already using loopMIDI?** Keep your existing port name and select it
+as Bridge's MIDI output. Choose the same input in your receiving app.
+[Compare both Windows routes](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-midi-services.md) before switching.
+
 The `x86_64-pc-windows-msvc` executables use the static MSVC runtime. CI checks
-the CLI, GUI and native MIDI host dependency tables for Redistributable imports and launches the extracted
-executables on Windows Server 2025. Windows 11 with no Visual C++ Redistributable
+the CLI, GUI and native MIDI host for Redistributable imports and launches
+the extracted executables on Windows Server 2025. Windows 11 with no Visual C++ Redistributable
 is the separate clean-host validation target.
 
 Run the Setup EXE for a per-user install with an **OpenTheremin Bridge** Start
@@ -51,7 +56,7 @@ menu entry. For portable use, extract the ZIP and open
 `opentheremin-bridge-gui.exe` directly.
 
 On a compatible Windows 11 25H2 or newer system, use the
-[Windows MIDI guide](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.4.0/docs/windows-midi-services.md)
+[Windows MIDI guide](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-midi-services.md)
 to check service availability and set up Microsoft's optional runtime if
 needed. Choose **Create virtual port — OpenTheremin MIDI** in Bridge,
 start forwarding, then select only its input in the receiving app.
@@ -65,11 +70,12 @@ preview DLL requires the Visual C++ v14 x64 runtime.
 To use an existing port, connect the Theremin, confirm Windows assigns
 a COM port and start a WinMM destination such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
 If no COM port appears, check the cable and the USB serial driver for your
-adapter. Create a loopMIDI port such as `Theremin OUT`. Open
+adapter. If you have no port yet, create `Theremin OUT` in loopMIDI. Open
 `opentheremin-bridge-gui.exe`, choose your serial port and MIDI output, then
 select **Start bridge**. Use **Refresh ports** to pick up devices added after
 launching. The desktop app uses 31,250 baud. When using the command line,
-substitute the names shown by `list`.
+substitute the names shown by `list`. For a port named `loopMIDI Port`, use
+`--midi-out "loopMIDI Port"` in place of `--midi-out "Theremin OUT"`.
 
 ```powershell
 .\opentheremin-bridge.exe list

@@ -1,10 +1,100 @@
-# Windows 11 virtual MIDI input for Bridge
+# Windows MIDI setup for OpenTheremin Bridge
 
-Bridge v0.4.0 can create **OpenTheremin MIDI** directly on compatible Windows
-11 PCs. Select it as **input only** in your receiving app. Both the Windows
-installer and portable ZIP include the MIDI host. Keep the host, GUI and CLI
-together. A working [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html)
-or other WinMM destination remains an option on every supported Windows PC.
+**If your loopMIDI setup already works, you can keep it.** Bridge v0.4.0
+supports two ways to get the same Theremin messages into a Windows app.
+Use one route per Theremin. Both the installer and ZIP include the native
+MIDI host. Neither route needs the Java serial converter.
+
+[Set up loopMIDI](#use-loopmidi) · [Use the built-in port](#use-the-built-in-windows-port) · [Map your hands](#map-your-theremin) · [Compare performance](#performance-and-stability) · [Troubleshoot](#troubleshooting)
+
+| What matters to you | [Existing loopMIDI port](#use-loopmidi) | [Built-in Windows MIDI port](#use-the-built-in-windows-port) |
+| --- | --- | --- |
+| Best fit | Keep an existing DJ setup or a port that stays visible between Bridge sessions | Let Bridge manage the port without starting another app |
+| What must be running | Bridge and loopMIDI | Bridge and compatible Windows MIDI Services |
+| Port name in the receiver | Your existing name, such as `loopMIDI Port` | `OpenTheremin MIDI` by default |
+| When you stop Bridge | The port stays visible while loopMIDI runs. Theremin messages stop. | Bridge removes the port. Some receivers need a rescan on the next start. |
+| If USB briefly disconnects | Bridge reconnects to the existing destination. Keep loopMIDI running. | Bridge keeps the port open during serial retries, so the receiver can stay subscribed. |
+
+## Before you start
+
+Connect the Theremin over USB. Close Arduino Serial Monitor and any other
+program using the COM port. Select the board under **Theremin serial input**
+in Bridge. The GUI expects 31,250 baud. Use **Monitor → Decoded** for the
+first test. Wait for the board to finish starting before moving your hands.
+
+For PowerShell, open the folder containing `opentheremin-bridge.exe` and run
+`.\opentheremin-bridge.exe list`. Replace `COM11` in the examples with the
+port shown for your board. The **MIDI outputs** list shows existing
+destinations. **Virtual MIDI** reports the result of the Windows readiness check.
+
+## Connect
+
+Choose one of the following routes. If your receiving app scans for ports
+only at startup, start Bridge first and then open the app.
+
+### Use loopMIDI
+
+1. Start [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
+   If you already have a port, keep its name. Otherwise enter a name such
+   as `Theremin OUT` under **New port-name** and click **+**. Leave loopMIDI
+   running. Closing its window normally leaves it in the system tray.
+2. In Bridge choose **Refresh ports**. Under **MIDI output destination**,
+   select the existing name, for example `loopMIDI Port`. You can ignore
+   the optional Windows MIDI setup if you use this route.
+3. Choose **Start bridge**. In MIDI-OX, open **Options → MIDI Devices**
+   and select the same name under **MIDI Inputs**. In rekordbox, select
+   that port as the input. Leave the matching output unselected.
+
+```text
+Theremin USB → Bridge → loopMIDI Port → MIDI-OX or rekordbox
+```
+
+**PowerShell example for `loopMIDI Port`**
+
+```powershell
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "loopMIDI Port" --monitor decoded
+```
+
+The GUI keeps your current selection on refresh when possible. Otherwise it
+looks for `loopMIDI Port` first, then `Theremin OUT`. The CLI defaults to
+`Theremin OUT` when neither output option is given. Specify `--midi-out`
+explicitly in a shortcut or script to avoid surprises.
+
+### Use the built-in Windows port
+
+1. Under **MIDI output destination**, select **Create virtual port —
+   OpenTheremin MIDI**. Bridge creates this port only when selected.
+   Wait for **Windows MIDI ready**. If the option is unavailable,
+   [check Windows MIDI](#check-windows-midi) or [use loopMIDI](#use-loopmidi).
+2. Select **Start bridge**. Open or rescan the receiving app, then select
+   **OpenTheremin MIDI** as its input. Windows also lists a matching
+   output. Leave it unselected to avoid a return path.
+3. When finished, use **Stop bridge** so Bridge can remove the port.
+   If you start again, rescan or reselect the input as needed.
+
+```text
+Theremin USB → Bridge → Windows MIDI Services → OpenTheremin MIDI → MIDI-OX or rekordbox
+```
+
+```powershell
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --virtual-midi --monitor decoded
+```
+
+For a distinct input name use `--virtual-midi "Stage Left"`. Choose a name
+of up to 31 UTF-16 units and 63 UTF-8 bytes without backslashes or control
+characters. Avoid reusing the name of an existing loopMIDI port.
+
+### Switch routes without losing your setup
+
+Choose **Stop bridge** or press Ctrl+C. Keep the existing loopMIDI port
+configured. Switch the output in Bridge, restart it and select the new
+input in the receiver. Disable the previous input there. Some applications
+associate mappings with a port name, so check your mappings before a set.
+To switch back, repeat those steps with the original port name. There is
+no need to reflash the controller, recalibrate it or uninstall loopMIDI.
+
+Bridge never switches routes automatically. The CLI accepts either
+`--midi-out` or `--virtual-midi` in a single run.
 
 ## Check Windows MIDI
 
@@ -21,7 +111,7 @@ a virtual port.
 
 | Result | Next step |
 | --- | --- |
-| **Windows MIDI ready** or **Virtual MIDI available** | [Start Bridge](#connect). Both `system` and `app-local preview` can supply the API. No download is needed. |
+| **Windows MIDI ready** or **Virtual MIDI available** | [Start Bridge](#use-the-built-in-windows-port). Both `system` and `app-local preview` can supply the API. No download is needed. |
 | Missing `Windows.Devices.Midi2` runtime | On an eligible Windows build, [set up the optional API files](#optional-microsoft-api-files). |
 | Missing host | Reinstall Bridge or extract the entire ZIP to a fresh folder. |
 | Unsupported Windows version, service timeout, disabled transport or wrong mode | Check Windows Update and the Windows MIDI Services settings. Choose an existing destination if the native route is unavailable. Downloading the API files alone cannot resolve these conditions. |
@@ -55,27 +145,68 @@ Bridge preserves these two locally added files on upgrade and uninstall.
 To remove them, close Bridge and delete only the two files added by the
 helper from the Bridge folder. Leave the Windows system directory alone.
 
-## Connect
+## Map your Theremin
 
-1. Open **OpenTheremin Bridge** or `opentheremin-bridge-gui.exe`. Select the
-   Theremin COM port and **Create virtual port — OpenTheremin MIDI**.
-   The Windows GUI never selects the virtual route automatically.
-2. Choose **Start bridge**. Wait for Windows to publish the input. Open or
-   rescan the receiving app and choose **OpenTheremin MIDI** as its input.
-   Leave the matching output unselected. Keep any return route disabled.
-3. Choose **Stop bridge** to disconnect. After restarting Bridge, refresh
-   the receiving app and reselect the source if needed.
+The Theremin sets the MIDI channel, controller numbers and antenna
+response. Bridge preserves the channel, CC number and value. The receiving
+app decides what each gesture controls. With the default
+[controller firmware settings](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/firmware-compatibility.md#runtime-configuration-boundary),
+try this two-control mapping in a test session.
 
-From the Bridge directory, replace COM11 with the serial port from `list`.
+| Move one hand at a time | Expected in Decoded or MIDI-OX | Example assignment in a MIDI Learn app |
+| --- | --- | --- |
+| Near the volume loop | Channel 2, CC7 (`B1 07 vv`) | Effect amount or wet/dry mix |
+| Near the pitch rod | Channel 2, CC18 (`B1 12 vv`) | Filter cutoff |
 
-```powershell
-./opentheremin-bridge.exe run --serial COM11 --baud 31250 --virtual-midi --monitor decoded
-```
+1. Keep one hand still. Move the other and watch the value change. In
+   MIDI-OX the bytes are hexadecimal, so `12` means controller **18**.
+   The final byte `vv` is the value, from `00` to `7F` (0–127).
+   For example, `B1 12 40` means channel 2, CC18, value 64.
+2. In rekordbox or another MIDI Learn app, choose a mappable continuous
+   control, enable Learn and move just that hand. Finish the assignment
+   before learning the other hand. Confirm that the two controls move
+   independently. If an app offers range or inversion, adjust it there.
+3. Sweep each hand slowly through its comfortable range. Check the lowest
+   and highest values in **Decoded**. If the app moves through only part
+   of its range, compare those values with the mapping limits in the app.
+   If the channel or CC differs, check the board’s saved settings before
+   changing routes. Switching ports leaves the firmware calibration,
+   controller resolution and assignments on the board unchanged.
 
-An optional name such as `--virtual-midi "Stage Left"` allows distinct sources.
-Use a unique name of up to 31 UTF-16 units and 63 UTF-8 bytes without
-backslashes or control characters. Use `--midi-out "loopMIDI Port"` to select
-an existing destination explicitly. Bridge never reroutes messages silently.
+## Performance and stability
+
+At 31,250 baud with 8-N-1 framing, each byte uses 10 serial bits. One
+three-byte Control Change occupies **0.96 ms** on the serial wire. Two
+full messages back to back occupy **1.92 ms**. Both routes share this
+cost before the PC delivers anything to the receiving app.
+
+Bridge forwards complete messages as it parses them. The default **1.5 s**
+startup grace applies each time the serial port opens, including after a
+USB reconnect. It lets the board reset and discards startup bytes. The GUI's
+300 ms counter refresh does not pace the MIDI stream. Use **Decoded** to
+check assignments. To reduce display work, stop Bridge, set **Monitor**
+to **Off** and start again. Recheck the selected input before performing.
+
+With loopMIDI, Bridge sends to an existing Windows MIDI output. With the
+built-in port, a separate Bridge helper sends each packet to Windows MIDI
+Services and acknowledges the send. You have one fewer app to configure,
+but the change in routing alone does not predict the delay at the receiver.
+We have yet to measure both routes on the same hardware. USB delivery,
+Windows scheduling and the receiving app all contribute. [Test both under the same load](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md#latency-measurement)
+before choosing based on timing. For a live set, use the route you have
+already checked with your controller, mappings and receiving app.
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| No serial data | Check the COM port, 31,250 baud and Play mode. Close the old serial converter. After opening the port, wait for startup and move a hand. |
+| No loopMIDI destination | Confirm the port exists and loopMIDI is running under your Windows account. Choose **Refresh ports**. A missing optional Windows API does not prevent this route. |
+| No built-in input | Check **Windows MIDI ready** and start Bridge before rescanning inputs. If **Virtual port unavailable** appears, [check the requirement shown](#check-windows-midi). |
+| Decoded messages but no response | The monitor shows parsed data. Check that the sent count rises, then select the matching input in MIDI-OX. A successful send confirms the output accepted a message. Only the receiver confirms delivery. |
+| MIDI-OX works but the effect does not move | Check the selected input, channel and CC in the receiving app. Close MIDI-OX if the app cannot open the port, then try Learn again. |
+| Repeated or doubled changes | Enable only the intended input and leave the matching output unselected. Look for a second mapping or a route that sends messages back to the same port. |
+| No recovery after unplugging USB | If Windows assigned a different COM number, stop Bridge, refresh ports and select it. After a native port error, check the service, refresh and restart the route explicitly. |
 
 ## Operation and failure handling
 
@@ -108,23 +239,22 @@ an existing destination explicitly. Bridge never reroutes messages silently.
 - After a normal close, Bridge checks the service with a fresh process.
   A timeout, host exit or failed cleanup is reported to the user. The GUI
   stays responsive during shutdown and requires **Refresh ports** before a
-  failed virtual route can be retried. A successful diagnostic confirms
-  current responsiveness. It cannot predict the next disconnect or confirm
-  whether Microsoft's phased fix is active.
+  failed virtual route can be retried. The diagnostic checks current service
+  responsiveness. It cannot predict the next disconnect.
 
 ## Test coverage
 
-The [Windows 11 verification report](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678093845)
-covers 30 cycles on the local development build and 30 on its CI-built host
-using simulated serial input and a real WinMM receiver. All 1,500 expected
-messages arrived. Both receiver shutdown orders passed without restarting
-Windows MIDI Service. This test used Windows 11 26H2 build 26300.10251,
-full mode, the app-local Microsoft Preview 15 API and loopback transport
-1.0.16.1. Physical Theremin, MIDI-OX and rekordbox tests are still pending
-for the native Windows route.
+| Route | Evidence | Still to verify |
+| --- | --- | --- |
+| loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.4.0 build with your receiving app. |
+| Built-in Windows MIDI | The [v0.4.0 release test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151) used simulated serial input and an independent WinMM receiver on Windows 11 26H2. All 750 expected messages matched over 30 cycles, with the receiver both closed first and left open. No service restarts were needed. | Physical USB, MIDI-OX and rekordbox confirmation on the target PC. |
 
-The earlier virtual-device implementation stalled Windows MIDI Service when
-the device closed on this PC. Microsoft describes a
+The two tests used different setups. They establish that messages reached
+the receiver in each setup. They do not rank latency or reliability.
+
+The [earlier RC2 test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7677718227)
+found that the previous virtual-device implementation stalled Windows MIDI
+Service on shutdown. Microsoft describes a
 [service lock during virtual device removal](https://github.com/microsoft/MIDI/blob/main/src/in-box/Inc/Feature_Servicing_MIDI2VirtualDeviceRemovalDeadlock.h#L11-L41).
 Bridge v0.4.0 uses the separate [temporary loopback API](https://microsoft.github.io/MIDI/sdk-reference/Transports/Loopback/MidiLoopbackManager/).
 
@@ -138,8 +268,9 @@ Connect a Theremin running [controller firmware v2.2.0](https://github.com/fantu
 at 31,250 baud. Confirm CC7 and CC18 in MIDI-OX with the default channel 2
 settings, then verify rekordbox MIDI Learn. Disconnect and reconnect USB
 while Bridge runs, and check that events resume on the same port. Stop
-Bridge, confirm the input disappears and start again. Record the Windows
-build, API source, receiver and results in [issue #4](https://github.com/fantuz/OpenTheremin-Bridge/issues/4).
+Bridge and check the expected port lifetime for your route. Restart Bridge
+and confirm delivery resumes. Record the Windows build, route, receiver
+and results in [issue #4](https://github.com/fantuz/OpenTheremin-Bridge/issues/4).
 
 For latency comparisons, replay the same controller stream at 31,250 baud
 through each route under the same load. Record sample counts, lost events,

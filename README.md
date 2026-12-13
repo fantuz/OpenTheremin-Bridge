@@ -23,7 +23,7 @@ for terminal use and troubleshooting.
 
 | Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc.zip) | [Windows MIDI Services](docs/windows-midi-services.md) or an existing WinMM output |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc.zip) | [loopMIDI or built-in Windows MIDI](#choose-a-windows-midi-route) |
 | macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
 | macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
 | Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge_0.4.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
@@ -36,30 +36,48 @@ signature and ships without Apple notarization.
 
 [SHA256SUMS for v0.4.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
 
+## Choose a Windows MIDI route
+
+**Already using loopMIDI? Keep your existing port and mappings.** In Bridge,
+select the same port you used before. v0.4.0 adds a second option for
+Windows 11 PCs that can create a port through Windows MIDI Services.
+
+| If you want to… | Choose in Bridge under **MIDI output destination** | Choose as **input** in MIDI-OX or rekordbox |
+| --- | --- | --- |
+| [Keep loopMIDI](docs/windows-midi-services.md#use-loopmidi) | Your existing name, for example `loopMIDI Port` or `Theremin OUT` | The exact same name |
+| [Have Bridge create the port](docs/windows-midi-services.md#use-the-built-in-windows-port) | **Create virtual port — OpenTheremin MIDI** | **OpenTheremin MIDI** after starting Bridge |
+
+With **loopMIDI**, the port stays available while loopMIDI runs, even if
+you stop Bridge. The **built-in route** creates and removes its own port.
+It requires Windows 11 x64 25H2 or later, Windows MIDI Services in full mode
+and the loopback transport. [Check availability](docs/windows-midi-services.md#check-windows-midi)
+before downloading any optional Microsoft files. Existing loopMIDI users
+can skip this check.
+
+Both routes carry the same controller values. At 31,250 baud a three-byte
+Control Change takes **0.96 ms on the serial wire**. We have yet to measure
+end-to-end latency on the same hardware with both routes.
+[Performance and stability](docs/windows-midi-services.md#performance-and-stability) · [Switch routes](docs/windows-midi-services.md#switch-routes-without-losing-your-setup)
+
 ## Desktop quick start
 
-**New in v0.4.0** — Bridge can create **OpenTheremin MIDI** on Windows 11
-x64 25H2 or newer with Windows MIDI Services in full mode. If Windows lacks
-the API files, see [Windows setup](docs/windows-midi-services.md#check-windows-midi).
-You can still use an existing [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html)
-port without the optional Microsoft API download.
+1. Connect the Theremin by USB. Close Arduino Serial Monitor and any other
+   serial converter, including the old Java converter. If you use loopMIDI,
+   start it and leave it running.
+2. Launch **OpenTheremin Bridge** from your apps or run
+   `opentheremin-bridge-gui` (`.exe` on Windows) from the extracted archive.
+   Select the Theremin serial port. On macOS choose the `/dev/cu.` entry.
+   The desktop app uses 31,250 baud.
+3. On Windows, choose **one** route from the table above. For the built-in
+   port, wait for **Windows MIDI ready**. On macOS or Linux, select
+   **Create virtual port — OpenTheremin MIDI** or an existing destination.
+4. Select **Start bridge**. In the receiving app choose the matching
+   **input only**. Leave the matching output unselected to avoid feedback.
+   If the app only scans at startup, open it after starting Bridge.
 
-1. Connect the Theremin and close any program using its serial port.
-2. Open **OpenTheremin Bridge** from the installed app menu, or run
-   `opentheremin-bridge-gui` from the extracted archive (with `.exe` on Windows).
-   Select your serial device. On macOS choose the `/dev/cu.` entry.
-3. Choose **Create virtual port — OpenTheremin MIDI**. On Windows, wait
-   for **Windows MIDI ready**. You can also select an existing destination
-   such as a loopMIDI port, an IAC bus or an ALSA destination.
-4. Select **Start bridge**. In MIDI-OX, rekordbox or your other receiving
-   app, select **OpenTheremin MIDI** or the existing port as **input only**.
-   Leave the matching output unselected. If the app scans only at startup,
-   open it after starting Bridge. The desktop app uses 31,250 baud.
-
-The virtual port is available while Bridge is running. A USB reconnect keeps
-the same port and subscriptions. **Stop bridge** releases the port. You may
-need to reselect it in the receiving app after restarting. The sent count
-measures messages accepted by the MIDI service. Check reception in your app.
+With the default controller settings, moving a hand near the volume loop
+changes **CC7** and moving it near the pitch rod changes **CC18**, both on
+channel 2. [Check each antenna and map two controls](docs/windows-midi-services.md#map-your-theremin).
 
 To inspect traffic, choose **Monitor → Decoded** for MIDI message names,
 channels and values, or **Hex** for incoming serial bytes, then start the
@@ -90,33 +108,27 @@ existing **destinations**.
 
 ## Windows command-line quick start
 
-Connect the Theremin, close Arduino Serial Monitor and any other serial
-converter, then run this in PowerShell from the Bridge directory.
+In PowerShell, open the Bridge folder and run `.\opentheremin-bridge.exe list`.
+Replace `COM11` with your serial port. Run **one** command at a time.
+
+**Existing loopMIDI port** — Start loopMIDI first and substitute your port's
+exact name from **MIDI outputs**.
 
 ```powershell
-.\opentheremin-bridge.exe list
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "loopMIDI Port" --monitor decoded
 ```
 
-Find the Theremin COM port and check the **Virtual MIDI** line. If available,
-start the native port with your own COM number in place of `COM11`.
+**Built-in Windows port** — Check that `list` reports **Virtual MIDI available**.
+Bridge creates the input when you start forwarding.
 
 ```powershell
 .\opentheremin-bridge.exe run --serial COM11 --baud 31250 --virtual-midi --monitor decoded
 ```
 
-If the native port is unavailable, follow [Windows setup](docs/windows-midi-services.md)
-or select an existing WinMM destination. For example, create `Theremin OUT`
-in loopMIDI and run the following command instead.
-
-```powershell
-.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "Theremin OUT" --monitor decoded
-```
-
-Choose the corresponding input in your receiving app. Move a hand near an
-antenna and compare the controller numbers and values with the decoded
-monitor. Omit `--monitor decoded` for normal use. Press Ctrl+C to stop.
-If MIDI discovery times out, `list` still reports serial devices and exits
-successfully. Check the MIDI status before starting.
+Use Ctrl+C to stop before switching routes. Without either output option,
+the CLI looks for an existing `Theremin OUT` port. Omit `--monitor decoded`
+for normal use. If MIDI discovery times out, `list` still prints serial
+ports. [Troubleshoot the selected route](docs/windows-midi-services.md#troubleshooting).
 
 ## Firmware compatibility
 
@@ -140,11 +152,11 @@ B1 78 00    All Sound Off
 - For **v0.4.0**, CI builds and smoke-tests packages on all four targets,
   tests the Linux DEB install and purge, and compares uploaded GitHub release
   assets with the build checksums. [v0.4.0 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.4.0)
-- The [Windows 11 native port test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678093845)
-  used simulated serial input and an independent WinMM receiver. The local
-  and CI development builds passed 60 creation, reconnect and shutdown
-  cycles with 1,500 expected messages and no service restart. A physical
-  Theremin test with MIDI-OX and rekordbox remains open for this route.
+- The [v0.4.0 Windows MIDI host](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151)
+  passed 30 cycles of port creation, simulated serial reconnection and
+  shutdown. An independent WinMM receiver matched all 750 expected
+  messages. Windows MIDI Service stayed running throughout. Physical
+  Theremin verification on this route is still open.
 - Earlier [Windows loopMIDI tests](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258)
   verified live forwarding in Decoded, Hex and Off with MIDI-OX.
 - On **macOS and Linux**, the native MIDI test uses a separate receiver and
@@ -176,10 +188,10 @@ opt-in and intentionally verbose, so leave it off for normal low-latency use.
   Check **Device is online**, add a bus if needed, and click **Apply**.
   In Bridge, select **Refresh ports** and choose the bus as output. Select
   the same bus as input in your receiving app. [Mac setup and diagnostics](docs/releasing.md#macos-apple-silicon-and-intel)
-- **No MIDI output on Windows**. Verify the COM port, 31,250 baud and
-  [Windows MIDI status](docs/windows-midi-services.md#check-windows-midi).
-  Start Bridge before scanning inputs in your receiving app. For an existing
-  destination, verify the receiving app listens to the same port.
+- **No MIDI output on Windows**. For loopMIDI, check that the port exists,
+  then choose **Refresh ports** in Bridge. For the built-in route, check
+  [Windows MIDI status](docs/windows-midi-services.md#check-windows-midi)
+  and start Bridge before scanning inputs. [Check each step of the signal path](docs/windows-midi-services.md#troubleshooting).
 - **`F2`, `F6`, random Program Changes:** stop the bridge and verify the firmware
   and selected baud. Those messages are not normal output from the controller
   profile.

@@ -8,31 +8,34 @@ predictably, and explain every dropped or malformed byte through bounded
 counters. The controller path must remain useful at 31,250 baud without a Java
 runtime.
 
-The initial release is intentionally one-way. MIDI-to-serial, a graphical user
-interface, and a bundled Windows virtual MIDI driver are not release blockers.
+Bridge forwards in one direction. The Theremin owns the antenna calibration
+and MIDI assignments. The receiving application maps messages to actions.
 
 ## Data path
 
+The Windows GUI and CLI select one of two outputs for each serial stream.
+
 ```text
-OpenTheremin ATmega328P
-        |
-        | 31,250 baud, 8-N-1
-        v
-CH340 USB serial / COM port
-        |
-        v
-fixed-size serial read -> MIDI stream parser -> selected MIDI output
-                                                  |
-                                                  v
-                               loopMIDI -> MIDI-OX / rekordbox
+OpenTheremin V4 → CH340 USB serial (31,250 baud, 8-N-1)
+                         ↓
+            Bridge MIDI parser and profile
+                         ↓
+                one selected output
+                         ├─ WinMM → loopMIDI ──────────┐
+                         └─ host → Windows loopback ───┤
+                                                       ↓
+                                              MIDI-OX or rekordbox
 ```
+
+[Compare Windows setup, timing and recovery](windows-midi-services.md).
 
 The worker opens the serial handle for each session. An existing MIDI
 destination is also reopened per session. A virtual MIDI source belongs to
 the worker across serial sessions so subscribers keep their connections.
 The session reads from `std::io::Read` and sends complete messages through
-`MidiSink`. The native backend opens `serialport` and `midir` devices. Tests
-substitute scripted endpoints and a simulated clock in the same session loop.
+`MidiSink`. The native backend uses `serialport` for input and the selected MIDI
+backend for output. Tests can simulate the serial stream while keeping a
+real MIDI receiver attached.
 
 ## MIDI stream parser
 
@@ -53,10 +56,10 @@ separate counters. After overflow, data bytes are discarded. `F7` closes the
 discarded SysEx; another non-realtime status is treated as resynchronisation so
 an unterminated damaged message cannot suppress the stream indefinitely.
 
-The OpenTheremin strict profile can additionally flag messages outside the
-configured Note, CC, Pitch Bend and panic families, but the generic parser
-remains standards-aware. Strict validation is diagnostic; it must not invent or
-rewrite controller values.
+The default OpenTheremin profile forwards Note Off, Note On, Control Change,
+Channel Pressure and Pitch Bend. It counts filtered messages separately.
+The generic MIDI profile allows all parsed messages. Neither profile
+remaps the channel, CC number or value.
 
 ## Reconnection and identity
 
@@ -68,14 +71,18 @@ parser state and enters bounded exponential backoff. Once a session has opened,
 the next disconnect restarts at the short backoff. Reconnection never replays
 an incomplete message.
 
-`MidiTarget::Virtual` publishes a native source with `midir` and skips
-destination lookup. It is distinct from an existing endpoint even if their
-names match. The CLI defaults to the existing `Theremin OUT` destination for
-compatibility. The GUI offers a source after successful MIDI discovery.
-On serial loss, cleanup goes to the same subscribers, then the parser and
-note state reset. A failed MIDI send, including during cleanup, invalidates
-the source. The next attempt creates a new one. On Stop the worker drops it.
-No subscriber count is available from this send path.
+`MidiTarget::Virtual` skips destination lookup. On macOS and Linux, `midir`
+creates the source. On Windows, the native host creates a temporary
+loopback pair. The Windows GUI requires explicit selection to create it.
+The CLI defaults to the existing `Theremin OUT` destination.
+
+An interrupted serial session triggers cleanup on the current output.
+The parser and note state then reset. A serial retry keeps a working
+virtual source open. For an existing destination, Bridge reopens its
+connection while the external port remains under the other app's control.
+A Windows native host failure ends the route. Check the error, then
+use **Refresh ports** before restarting. Bridge never silently switches
+from one output to another.
 
 Opening an Arduino-style port can toggle DTR and reset the device. The runtime
 therefore makes DTR policy explicit. It defaults to asserted, matching common
@@ -98,13 +105,14 @@ resets this fallback. A CC7/CC18-only session needs no cleanup. The worker
 counts failed cleanup sends as output errors and keeps the forwarding counters
 specific to input traffic. It discards the session state before reconnecting.
 An unavailable device can prevent cleanup from reaching the receiver.
-Closing the GUI gives the worker up to 750 ms to stop before forced termination.
+On Windows the GUI allows up to 750 ms to stop an existing-output worker
+or 12 seconds for a native port worker to finish cleanup and check the
+service. These shutdown limits do not delay normal message delivery.
 
 ## Backpressure
 
-Normal OpenTheremin traffic is far below desktop processing capacity. The MVP
-has no application queue: it parses a fixed 256-byte read buffer and sends each
-complete message synchronously. This keeps application memory bounded and
+The forwarding loop parses a fixed 256-byte read buffer and sends each
+complete allowed message synchronously. This keeps application memory bounded and
 preserves order, but a MIDI backend that blocks for too long can delay serial
 reads. A future queued design must define a fixed capacity before it is added.
 If coalescing is ever introduced, only superseded continuous controller or
@@ -121,39 +129,41 @@ The runtime exposes at least these counters:
 - output errors and reconnects;
 - bytes discarded during startup grace.
 
-Hex and decoded-message logging are opt-in and are not rate-limited. They are
-for diagnosis, not latency measurements or performance use.
+The GUI uses a bounded monitor queue. When the display falls behind, the
+preview can skip lines. The CLI writes its monitor output to the terminal.
+Leave monitoring off when measuring latency.
 
 ## Timing budget
 
-A serial character uses ten bits including start and stop. At 31,250 baud, a
-three-byte message occupies approximately 0.96 ms on the wire; at 115,200 it
-occupies approximately 0.26 ms. These figures exclude USB packetisation, OS
-scheduling and the destination application.
+At 31,250 baud with 8-N-1 framing, three bytes take 30 bit periods,
+or 0.96 ms on the serial wire. Both Windows paths share this cost. At
+115,200 baud the same message takes about 0.26 ms, which requires matching
+firmware and CLI settings. Changing the Windows route leaves the baud rate
+unchanged. The parser dispatches complete messages without a batching
+timer. USB delivery, OS scheduling, output calls and receiver processing
+also affect the time from a hand movement to an audible change.
 
-The bridge should dispatch a complete message without an artificial batching
-delay. A target of 1–5 ms end-to-end on a normally loaded desktop is a test
-objective, not a universal guarantee. Release evidence must report median and
-tail latency measured on real hardware.
+The 1–5 ms end-to-end target on a normally loaded desktop is a test goal.
+There is no measured latency ranking for the two Windows routes. Use the [latency measurement procedure](testing.md#latency-measurement)
+to compare them under the same conditions.
 
 ## Platform backends
 
 | Platform | MIDI API | Virtual endpoint strategy |
 | --- | --- | --- |
-| Windows baseline | WinMM through `midir` | User supplies loopMIDI endpoint |
+| Windows, existing output | WinMM through `midir` | External destination such as a loopMIDI port |
 | macOS | CoreMIDI | Bridge source or existing destination such as IAC |
 | Linux | ALSA Sequencer | Bridge source or existing destination |
-| Windows 11 experimental | Windows MIDI Services | Explicit app-owned virtual source with WinMM input |
+| Windows, built-in port | Windows MIDI Services | Temporary loopback pair with one WinMM-visible side |
 
-The [Windows MIDI Services build](windows-midi-services.md) implements the
-same sink interface. Its optional host owns the Windows session, accepts one
+The [Windows native host](windows-midi-services.md) owns the session, accepts one
 UMP packet at a time and acknowledges each send. Existing WinMM destinations
 continue to use `midir` directly.
 
 ## Robustness and security
 
 - The crate forbids unsafe Rust in project code.
-- All parser-owned variable input is bounded; the MVP creates no application queue.
+- Parser storage is bounded. Forwarding is synchronous.
 - Port names and diagnostics are treated as display data, not command text.
 - The bridge performs no network access during normal operation.
 - Logs do not contain musical data unless monitoring is explicitly enabled.
