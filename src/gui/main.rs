@@ -49,7 +49,10 @@ fn main() -> std::process::ExitCode {
             return ExitCode::SUCCESS;
         }
         Some(flag) if flag == OsStr::new("--version") && args.len() == 1 => {
-            println!("opentheremin-bridge-gui {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "opentheremin-bridge-gui {}",
+                opentheremin_bridge::BUILD_VERSION
+            );
             return ExitCode::SUCCESS;
         }
         Some(flag) if flag == OsStr::new("--smoke-window") && args.len() == 1 => {

@@ -23,6 +23,25 @@ A running service or a qualifying Windows build alone does not prove readiness.
 If Windows stops responding, stop testing. Save your work, close MIDI programs
 and restart Windows when convenient. Check Windows Update before testing again.
 
+## Use the portable Windows preview
+
+Extract the entire ZIP into a new writable directory. The window title and
+both `--version` commands identify the candidate. Keep the stable installation
+separate. The optional helper supports two independent checks.
+
+| Command | What it checks |
+| --- | --- |
+| `./Get-MIDI-Preview.exe --check` | Checks the local files without using a MIDI service or downloading anything. Exit 0 means present, 2 means missing or incomplete, and 1 indicates another problem. |
+| `./opentheremin-bridge.exe list` | Queries the API and MIDI service without creating a port. Look for **system** or **app-local preview** in the result. |
+
+If Windows already supplies the API, skip the download. Otherwise run
+`Get-MIDI-Preview.exe` and confirm the download when prompted. For an
+offline machine, drag the original Microsoft Preview 15 NuGet package onto
+the helper. It checks the size and SHA-256 before extraction and checks
+each file before copying it. It never replaces a conflicting local file.
+The helper uses the Windows .NET Framework. No development tools are
+needed to run the ZIP.
+
 ## Build a private test folder
 
 The optional host needs the Windows.Devices.Midi2 API. If the system provides
@@ -89,14 +108,23 @@ an existing destination explicitly. Bridge never reroutes messages silently.
 - A private pipe ties the host to the forwarding worker. Stop or worker exit
   closes the pipe. The host removes its discovery plugin, disconnects the
   endpoint and closes the session. The parent bounds opening (4 seconds),
-  each acknowledgment (500 ms) and shutdown (1.5 seconds). A host watchdog
-  covers a stalled disconnect after parent exit. Windows owns final endpoint
-  removal. No Bridge process can guarantee cleanup inside a stalled service.
+  each acknowledgment (500 ms) and shutdown (5 seconds). A separate monitor
+  gives the host six seconds after the worker exits, including when blocked
+  during startup or sending. Windows owns final endpoint removal.
+- After a normal close, Bridge checks the service with a fresh process.
+  A timeout, host exit or failed cleanup is reported to the user. The GUI
+  stays responsive during shutdown and requires **Refresh ports** before a
+  failed virtual route can be retried. A successful diagnostic confirms
+  current responsiveness. It cannot predict the next disconnect or confirm
+  whether Microsoft's phased fix is active.
 
 ## Verification
 
 CI builds the isolated x64 host, checks static CRT imports and tests graceful
-refusal on Windows Server. Rust tests cover feature-on and standard builds.
+refusal on Windows Server. The preview ZIP includes the source for its
+separate setup helper. CI verifies the versions, file list and extracted
+checksums. The standard release workflow excludes the preview. Tests run
+with both feature sets and simulate blocked or failed hosts over real pipes.
 Windows Server cannot establish Windows 11 receiver compatibility.
 
 On a compatible client, after building the folder above, run the opt-in test

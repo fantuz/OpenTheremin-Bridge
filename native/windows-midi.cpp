@@ -11,6 +11,7 @@
 #include <winrt/Windows.Devices.Midi2.Transports.Virtual.h>
 #include <array>
 #include <cstdint>
+#include <cwchar>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -25,12 +26,18 @@ static void require(bool ok, char const* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
-// EOF also occurs if the worker crashes. At that point there may no longer
-// be a parent process to time out a stuck Windows disconnect.
-static void guard_shutdown() {
-    std::thread([] {
-        Sleep(3000);
-        ExitProcess(1);
+// A blocked WinRT call can prevent the pipe reader seeing EOF after a crash.
+// Watch a process handle so PID reuse cannot extend the deadline.
+static void watch_parent(wchar_t const* text) {
+    wchar_t* end = nullptr;
+    DWORD pid = std::wcstoul(text, &end, 10);
+    require(pid && end && !*end, "Invalid Bridge process ID.");
+    winrt::handle parent{OpenProcess(SYNCHRONIZE, FALSE, pid)};
+    require(!!parent, "Bridge process unavailable.");
+    std::thread([parent = std::move(parent)] {
+        WaitForSingleObject(parent.get(), INFINITE);
+        Sleep(6000);
+        TerminateProcess(GetCurrentProcess(), 1);
     }).detach();
 }
 
@@ -122,7 +129,6 @@ static void serve(winrt::hstring const& name) {
         DWORD sent = 0;
         if (!WriteFile(output, &ack, 1, &sent, nullptr) || sent != 1 || ack != '+') break;
     }
-    guard_shutdown();
     connection.RemoveMessageProcessingPlugin(device.PluginId());
     session.DisconnectEndpointConnection(connection.ConnectionId());
     session.Close();
@@ -131,6 +137,12 @@ static void serve(winrt::hstring const& name) {
 
 int wmain(int argc, wchar_t** argv) {
     try {
+        if (argc >= 4 && std::wstring_view(argv[argc - 2]) == L"--parent") {
+            watch_parent(argv[argc - 1]);
+            argc -= 2;
+        } else {
+            require(argc == 2 && std::wstring_view(argv[1]) == L"--probe", "Start virtual MIDI through Bridge.");
+        }
         require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32),
                 "Could not restrict MIDI API search paths.");
         winrt::init_apartment();

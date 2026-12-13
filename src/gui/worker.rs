@@ -26,6 +26,8 @@ pub(super) const RUN_VIRTUAL_COMMAND: &str = "--internal-forward-virtual";
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(3);
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(6);
 const STOP_TIMEOUT: Duration = Duration::from_millis(750);
+#[cfg(all(windows, feature = "windows-midi-services"))]
+const VIRTUAL_STOP_TIMEOUT: Duration = Duration::from_secs(12);
 const MONITOR_QUEUE: usize = 120;
 const HEX_PREVIEW_BYTES: usize = 32;
 const CONNECTION_TIMEOUT_MESSAGE: &str =
@@ -69,7 +71,7 @@ pub(super) enum VirtualDiscovery {
     #[default]
     Idle,
     Checking(Receiver<Result<String>>),
-    Ready,
+    Ready(String),
     Unavailable(String),
 }
 
@@ -92,7 +94,7 @@ impl VirtualDiscovery {
             return false;
         };
         *self = match receive.try_recv() {
-            Ok(Ok(_)) => Self::Ready,
+            Ok(Ok(status)) => Self::Ready(status),
             Ok(Err(error)) => Self::Unavailable(error.to_string()),
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
@@ -202,12 +204,12 @@ impl Worker {
             discovering,
             stopping: false,
             reported_error: false,
-            // Leave time for the optional host's bounded disconnect and error
-            // reporting before the GUI terminates the forwarding process.
+            // Stop can arrive during the 4 s host startup. Leave time for
+            // disconnect (5 s), the 1.5 s service probe and status reporting.
             stop_timeout: {
                 #[cfg(all(windows, feature = "windows-midi-services"))]
                 if arguments.first() == Some(&RUN_VIRTUAL_COMMAND) {
-                    Duration::from_secs(3)
+                    VIRTUAL_STOP_TIMEOUT
                 } else {
                     STOP_TIMEOUT
                 }
@@ -233,7 +235,10 @@ impl Worker {
                                 CONNECTION_TIMEOUT_MESSAGE,
                             ));
                         }
-                        Event::Connected if !self.stopping => self.deadline = None,
+                        Event::Connected if !self.stopping => {
+                            self.deadline = None;
+                            self.reported_error = false;
+                        }
                         Event::Status(_) => self.reported_error = true,
                         _ => {}
                     }
@@ -251,7 +256,7 @@ impl Worker {
         if stream_closed {
             match self.child.try_wait() {
                 Ok(Some(status)) => {
-                    if !status.success() && !self.stopping && !self.reported_error {
+                    if !status.success() && !self.reported_error {
                         updates.push(Event::Status(format!(
                             "Bridge process exited with {status}."
                         )));
@@ -276,7 +281,7 @@ impl Worker {
                     updates.push(Event::Status(format!(
                         "Could not stop the Bridge process: {error}"
                     )));
-                } else if !self.stopping {
+                } else {
                     if self.discovering {
                         updates.push(Event::Ports {
                             serial: std::mem::take(&mut self.serial),
@@ -292,9 +297,16 @@ impl Worker {
     }
 
     pub(super) fn stop(&mut self) {
+        if self.stopping {
+            return;
+        }
         self.stopping = true;
+        self.reported_error = false;
         self.child.stdin.take();
-        self.deadline = Some((Instant::now() + self.stop_timeout, "Stopping timed out."));
+        self.deadline = Some((
+            Instant::now() + self.stop_timeout,
+            "Stopping timed out. Check the MIDI service before restarting Bridge.",
+        ));
     }
 }
 
@@ -499,7 +511,7 @@ mod tests {
         assert!(!probe.poll());
         send.send(Ok("ready".into())).unwrap();
         assert!(probe.poll());
-        assert!(matches!(probe, VirtualDiscovery::Ready));
+        assert!(matches!(&probe, VirtualDiscovery::Ready(status) if status == "ready"));
         assert!(!probe.poll());
 
         let (send, receive) = channel();
@@ -518,18 +530,20 @@ mod tests {
 
     #[test]
     fn shutdown_probe() {
-        if std::env::var_os("OPENTHEREMIN_TEST_STOP_PIPE").is_some() {
+        if let Ok(mode) = std::env::var("OPENTHEREMIN_TEST_STOP_PIPE") {
             println!("ready for stop");
             assert_eq!(io::stdin().read(&mut [0]).unwrap(), 0);
+            if mode == "fail" {
+                std::process::exit(9);
+            }
             println!("cleanup complete");
         }
     }
 
-    #[test]
-    fn closing_window_waits_for_worker_cleanup() {
+    fn test_worker(mode: &str) -> (Worker, BufReader<std::process::ChildStdout>) {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "worker::tests::shutdown_probe", "--nocapture"])
-            .env("OPENTHEREMIN_TEST_STOP_PIPE", "1")
+            .env("OPENTHEREMIN_TEST_STOP_PIPE", mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -551,10 +565,45 @@ mod tests {
             reported_error: false,
             stop_timeout: STOP_TIMEOUT,
         };
+        (worker, output)
+    }
+
+    #[test]
+    fn closing_window_waits_for_worker_cleanup() {
+        let (worker, mut output) = test_worker("normal");
         drop(worker);
         let mut log = String::new();
         output.read_to_string(&mut log).unwrap();
         assert!(log.contains("cleanup complete"), "{log}");
+    }
+
+    #[test]
+    fn stopping_does_not_hide_worker_failure_after_a_previous_retry() {
+        let (mut worker, _output) = test_worker("fail");
+        worker.reported_error = true;
+        worker.stop();
+        assert!(!worker.child.wait().unwrap().success());
+        assert!(matches!(
+            worker.poll().as_slice(),
+            [Event::Status(reason), Event::Finished] if reason.contains("exited")
+        ));
+    }
+
+    #[test]
+    fn stop_timeout_is_visible_and_repeated_stop_preserves_deadline() {
+        let (mut worker, _output) = test_worker("normal");
+        // Hold a writable handle open to simulate a stuck shutdown.
+        let _input = worker.child.stdin.take();
+        worker.stop_timeout = Duration::ZERO;
+        worker.stop();
+        let deadline = worker.deadline;
+        worker.stop();
+        assert_eq!(worker.deadline, deadline);
+        assert!(matches!(
+            worker.poll().as_slice(),
+            [Event::Status(reason), Event::Finished] if reason.contains("timed out")
+        ));
+        assert!(worker.child.try_wait().unwrap().is_some());
     }
 
     #[test]

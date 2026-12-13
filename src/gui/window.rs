@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use native_windows_gui as nwg;
@@ -36,6 +36,8 @@ struct State {
     midi_targets: Vec<MidiTarget>,
     #[cfg(feature = "windows-midi-services")]
     virtual_discovery: VirtualDiscovery,
+    close_requested: bool,
+    stop_warning: Option<Instant>,
     has_detail: bool,
     monitor_lines: VecDeque<String>,
 }
@@ -71,11 +73,12 @@ pub(super) fn run(smoke: bool) -> Result<()> {
     nwg::init()?;
     let window = Rc::new(BridgeWindow::build(smoke)?);
     let weak_window = Rc::downgrade(&window);
-    let handler = nwg::full_bind_event_handler(&window.window.handle, move |event, _, handle| {
-        if let Some(window) = weak_window.upgrade() {
-            window.handle(event, handle);
-        }
-    });
+    let handler =
+        nwg::full_bind_event_handler(&window.window.handle, move |event, data, handle| {
+            if let Some(window) = weak_window.upgrade() {
+                window.handle(event, &data, handle);
+            }
+        });
 
     window.discover();
     window.window.set_visible(true);
@@ -110,7 +113,10 @@ impl BridgeWindow {
             .weight(600)
             .build(&mut ui.strong_font)?;
         nwg::Window::builder()
-            .title("OpenTheremin Bridge")
+            .title(&format!(
+                "OpenTheremin Bridge {}",
+                opentheremin_bridge::BUILD_VERSION
+            ))
             .size((534, 462))
             .center(true)
             .flags(nwg::WindowFlags::WINDOW | nwg::WindowFlags::MINIMIZE_BOX)
@@ -211,9 +217,18 @@ impl BridgeWindow {
         Ok(())
     }
 
-    fn handle(&self, event: nwg::Event, handle: nwg::ControlHandle) {
+    fn handle(&self, event: nwg::Event, data: &nwg::EventData, handle: nwg::ControlHandle) {
         match event {
             nwg::Event::OnWindowClose if handle == self.window.handle => {
+                // Keep the message loop responsive during a slow virtual
+                // device shutdown. The timer completes the close on success.
+                if let nwg::EventData::OnWindowClose(close) = data {
+                    if self.state.borrow_mut().request_close() {
+                        close.close(false);
+                        self.stop();
+                        return;
+                    }
+                }
                 drop(self.state.borrow_mut().worker.take());
                 nwg::stop_thread_dispatch();
             }
@@ -272,6 +287,7 @@ impl BridgeWindow {
     }
 
     fn stop(&self) {
+        let virtual_port = self.virtual_selected();
         let mut state = self.state.borrow_mut();
         if !matches!(
             state.phase,
@@ -285,6 +301,7 @@ impl BridgeWindow {
         worker.stop();
         state.phase = Phase::Stopping;
         state.has_detail = false;
+        state.stop_warning = virtual_port.then(|| Instant::now() + Duration::from_secs(2));
         drop(state);
         self.status.set_text("Stopping…");
         self.detail.set_text("");
@@ -315,6 +332,12 @@ impl BridgeWindow {
     }
 
     fn poll(&self) {
+        if self.state.borrow_mut().show_stop_warning(Instant::now()) {
+            self.status.set_text("Waiting for Windows MIDI…");
+            self.detail.set_text(
+                "Closing the port and checking the MIDI service. This can take up to 12 seconds.",
+            );
+        }
         #[cfg(feature = "windows-midi-services")]
         {
             let changed = self.state.borrow_mut().virtual_discovery.poll();
@@ -441,13 +464,18 @@ impl BridgeWindow {
     }
 
     fn worker_finished(&self) {
+        let was_virtual = self.virtual_selected();
         let mut state = self.state.borrow_mut();
         state.worker = None;
         let previous = state.phase;
         let has_detail = state.has_detail;
-        state.phase = Phase::Idle;
+        let close = state.finish(was_virtual);
         drop(state);
 
+        if close {
+            self.window.close();
+            return;
+        }
         if previous == Phase::Discovering {
             if has_detail {
                 self.status.set_text("Port scan ended");
@@ -455,7 +483,11 @@ impl BridgeWindow {
                 self.show_selection_help();
             }
         } else {
-            self.status.set_text("Stopped");
+            self.status.set_text(if has_detail {
+                "Stopped with an error"
+            } else {
+                "Stopped"
+            });
             if !has_detail {
                 self.detail.set_text("");
             }
@@ -545,7 +577,18 @@ impl BridgeWindow {
                     self.detail.set_text(reason);
                     return;
                 }
-                VirtualDiscovery::Ready => {}
+                VirtualDiscovery::Ready(status) => {
+                    let action = if self.serial.len() == 0 {
+                        "Connect the Theremin and select Refresh ports."
+                    } else if self.serial.selection().is_none() {
+                        "Choose your Theremin COM port."
+                    } else {
+                        "Start Bridge, then select OpenTheremin MIDI as input."
+                    };
+                    self.status.set_text("Windows MIDI ready");
+                    self.detail.set_text(&format!("{status}\r\n{action}"));
+                    return;
+                }
             }
         }
         if self.serial.len() == 0 {
@@ -569,11 +612,6 @@ impl BridgeWindow {
             #[cfg(not(feature = "windows-midi-services"))]
             self.detail
                 .set_text("Select the destination. For MIDI-OX, use a loopMIDI port.");
-        } else if self.virtual_selected() {
-            self.status.set_text("Ready");
-            self.detail.set_text(&format!(
-                "Start the bridge, then select {DEFAULT_VIRTUAL_PORT_NAME} as your MIDI input."
-            ));
         } else {
             self.status.set_text("Ready");
             self.detail
@@ -598,6 +636,35 @@ impl BridgeWindow {
 }
 
 impl State {
+    fn request_close(&mut self) -> bool {
+        self.close_requested = !matches!(self.phase, Phase::Idle | Phase::Discovering);
+        self.close_requested
+    }
+
+    fn show_stop_warning(&mut self, now: Instant) -> bool {
+        if self.stop_warning.is_some_and(|warning| warning <= now) {
+            self.stop_warning = None;
+            return self.phase == Phase::Stopping && !self.has_detail;
+        }
+        false
+    }
+
+    fn finish(&mut self, virtual_port: bool) -> bool {
+        // Successful shutdown already includes a service health check. On
+        // failure invalidate the old probe and require an explicit refresh.
+        #[cfg(feature = "windows-midi-services")]
+        if virtual_port && self.phase != Phase::Discovering && self.has_detail {
+            self.virtual_discovery = VirtualDiscovery::Unavailable(
+                "Check Windows MIDI, then select Refresh ports before retrying.".into(),
+            );
+        }
+        #[cfg(not(feature = "windows-midi-services"))]
+        let _ = virtual_port;
+        self.phase = Phase::Idle;
+        self.stop_warning = None;
+        std::mem::take(&mut self.close_requested) && !self.has_detail
+    }
+
     fn route_available(&self, target: &MidiTarget) -> bool {
         if self.phase != Phase::Idle {
             return false;
@@ -605,7 +672,7 @@ impl State {
         match target {
             MidiTarget::Existing(_) => true,
             #[cfg(feature = "windows-midi-services")]
-            MidiTarget::Virtual(_) => matches!(self.virtual_discovery, VirtualDiscovery::Ready),
+            MidiTarget::Virtual(_) => matches!(self.virtual_discovery, VirtualDiscovery::Ready(_)),
             #[cfg(not(feature = "windows-midi-services"))]
             MidiTarget::Virtual(_) => false,
         }
@@ -650,6 +717,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn close_waits_for_shutdown_and_preserves_failures() {
+        let mut state = State::default();
+        assert!(!state.request_close());
+        state.phase = Phase::Connected;
+        assert!(state.request_close());
+        state.phase = Phase::Stopping;
+        assert!(state.request_close());
+        assert!(state.finish(false));
+        assert!(!state.request_close());
+
+        state.phase = Phase::Starting;
+        assert!(state.request_close());
+        state.has_detail = true;
+        assert!(!state.finish(true));
+        assert!(!state.request_close());
+    }
+
+    #[test]
+    fn slow_stop_warning_is_once_only_and_never_hides_an_error() {
+        let now = Instant::now();
+        let warning = now + Duration::from_secs(2);
+        let mut state = State {
+            phase: Phase::Stopping,
+            stop_warning: Some(warning),
+            ..State::default()
+        };
+        assert!(!state.show_stop_warning(now));
+        assert!(state.show_stop_warning(warning));
+        assert!(!state.show_stop_warning(warning));
+        state.stop_warning = Some(warning);
+        state.has_detail = true;
+        assert!(!state.show_stop_warning(warning));
+    }
+
+    #[test]
     fn existing_output_preferences_are_retained() {
         let outputs = vec!["Theremin OUT".into(), "LOOPMIDI PORT".into()];
         assert_eq!(midi_choices(outputs.clone(), None).1, Some(1));
@@ -678,7 +780,19 @@ mod tests {
         state.virtual_discovery = VirtualDiscovery::Unavailable("Missing runtime".into());
         assert!(!state.route_available(&virtual_port));
         assert!(state.route_available(&real_port));
-        state.virtual_discovery = VirtualDiscovery::Ready;
+        state.virtual_discovery = VirtualDiscovery::Ready("system".into());
         assert!(state.route_available(&virtual_port));
+
+        state.phase = Phase::Discovering;
+        state.finish(true);
+        assert!(state.route_available(&virtual_port));
+        for failed in [false, true] {
+            state.virtual_discovery = VirtualDiscovery::Ready("app-local preview".into());
+            state.phase = Phase::Stopping;
+            state.has_detail = failed;
+            state.finish(true);
+            assert_eq!(state.route_available(&virtual_port), !failed);
+            assert!(state.route_available(&real_port));
+        }
     }
 }

@@ -286,6 +286,10 @@ enum PortMatch {
 trait MidiSink {
     fn send(&mut self, bytes: &[u8]) -> Result<()>;
 
+    fn check_health(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn finish(&mut self) -> Result<()> {
         Ok(())
     }
@@ -356,6 +360,30 @@ impl Backend for NativeBackend {
     }
 }
 
+fn terminal_midi_error(error: &anyhow::Error) -> bool {
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    return error.is::<windows_midi::HostFailure>();
+    #[cfg(not(all(windows, feature = "windows-midi-services")))]
+    {
+        let _ = error;
+        false
+    }
+}
+
+// Finalize even if the serial connection or a cleanup send failed. Preserve
+// both diagnostics and never retry after a failed shutdown.
+fn finish_output<M: MidiSink>(output: &mut Option<(M, String)>, result: Result<()>) -> Result<()> {
+    if let Some((mut midi, _)) = output.take() {
+        if let Err(close) = midi.finish() {
+            return match result {
+                Ok(()) => Err(close),
+                Err(primary) => Err(primary.context(format!("MIDI shutdown failed. {close:#}"))),
+            };
+        }
+    }
+    result
+}
+
 fn run_bridge_reporting(
     config: &BridgeConfig,
     stop: &AtomicBool,
@@ -382,42 +410,32 @@ fn run_bridge_reporting(
             backend,
             &mut report,
         );
-        #[cfg(all(windows, feature = "windows-midi-services"))]
-        if result
-            .as_ref()
-            .is_err_and(anyhow::Error::is::<windows_midi::HostFailure>)
-        {
-            // Retrying a stalled Windows service can create orphaned endpoints.
-            return result.map(|()| stats);
+        let Err(error) = result else { break };
+        if !config.reconnect || stop.load(Ordering::Relaxed) || terminal_midi_error(&error) {
+            return finish_output(&mut output, Err(error)).map(|()| stats);
         }
         // Keep subscribers attached across USB-only interruptions. External
         // destinations and failed sources must be reopened on the next attempt.
         if matches!(config.midi_output_selector, MidiTarget::Existing(_))
             || stats.output_errors != errors_before
         {
-            output = None;
-        }
-        match result {
-            Ok(()) => break,
-            Err(error) if config.reconnect && !stop.load(Ordering::Relaxed) => {
-                if connected {
-                    reconnect_delay = INITIAL_RECONNECT_DELAY;
-                }
-                stats.reconnects = stats.reconnects.saturating_add(1);
-                report(BridgeEvent::Retrying {
-                    error: &error,
-                    delay: reconnect_delay,
-                });
-                backend.wait(reconnect_delay, stop);
-                reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
+            if let Err(close) = finish_output(&mut output, Ok(())) {
+                return Err(error.context(format!("MIDI shutdown failed. {close:#}")));
             }
-            Err(error) => return Err(error),
         }
+        if connected {
+            reconnect_delay = INITIAL_RECONNECT_DELAY;
+        }
+        stats.reconnects = stats.reconnects.saturating_add(1);
+        report(BridgeEvent::Retrying {
+            error: &error,
+            delay: reconnect_delay,
+        });
+        backend.wait(reconnect_delay, stop);
+        reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
     }
 
-    if let Some((mut midi, _)) = output {
-        midi.finish()?;
-    }
+    finish_output(&mut output, Ok(()))?;
     Ok(stats)
 }
 
@@ -464,6 +482,9 @@ fn run_session<B: Backend>(
     backend: &mut B,
     report: &mut impl FnMut(BridgeEvent<'_>),
 ) -> Result<()> {
+    if let Some((midi, _)) = output {
+        midi.check_health()?;
+    }
     let serial_name = backend
         .serial_name(&config.serial_selector)
         .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
@@ -478,19 +499,14 @@ fn run_session<B: Backend>(
         serial: &serial_name,
         midi: midi_name,
     });
-    if !config.startup_grace.is_zero() {
-        eprintln!(
-            "waiting {:.2}s for the controller startup/reset grace period",
-            config.startup_grace.as_secs_f64()
-        );
-        let before = stats.startup_discarded_bytes;
-        drain_startup_bytes(&mut serial, config.startup_grace, stop, stats, backend)
-            .with_context(|| format!("serial read failed during startup grace on {serial_name}"))?;
-        let discarded = stats.startup_discarded_bytes - before;
-        if discarded != 0 {
-            eprintln!("discarded {discarded} startup byte(s) from {serial_name}");
-        }
-    }
+    start_serial(
+        &mut serial,
+        &serial_name,
+        config.startup_grace,
+        stop,
+        stats,
+        backend,
+    )?;
 
     let mut parser = MidiParser::new(config.max_sysex_len);
     let mut active = ActiveNotes::default();
@@ -504,7 +520,11 @@ fn run_session<B: Backend>(
         }
 
         match serial.read(&mut buffer) {
-            Ok(0) => {}
+            Ok(0) => {
+                if let Err(error) = midi.check_health() {
+                    break Err(error);
+                }
+            }
             Ok(count) => {
                 stats.serial_bytes = stats
                     .serial_bytes
@@ -542,7 +562,11 @@ fn run_session<B: Backend>(
                     break 'read_loop Err(error);
                 }
             }
-            Err(error) if error.kind() == io::ErrorKind::TimedOut => {}
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                if let Err(error) = midi.check_health() {
+                    break Err(error);
+                }
+            }
             Err(error) => {
                 break Err(error).with_context(|| format!("serial read failed on {serial_name}"));
             }
@@ -558,8 +582,32 @@ fn run_session<B: Backend>(
 
     parser.reset_stream();
     stats.absorb_parser(parser.stats());
-    active.release(midi, stats);
-    session_result
+    active.finish(midi, stats, session_result)
+}
+
+fn start_serial(
+    serial: &mut impl Read,
+    name: &str,
+    grace: Duration,
+    stop: &AtomicBool,
+    stats: &mut BridgeStats,
+    backend: &impl Backend,
+) -> Result<()> {
+    if grace.is_zero() {
+        return Ok(());
+    }
+    eprintln!(
+        "waiting {:.2}s for the controller startup/reset grace period",
+        grace.as_secs_f64()
+    );
+    let before = stats.startup_discarded_bytes;
+    drain_startup_bytes(serial, grace, stop, stats, backend)
+        .with_context(|| format!("serial read failed during startup grace on {name}"))?;
+    let discarded = stats.startup_discarded_bytes - before;
+    if discarded != 0 {
+        eprintln!("discarded {discarded} startup byte(s) from {name}");
+    }
+    Ok(())
 }
 
 fn open_serial(

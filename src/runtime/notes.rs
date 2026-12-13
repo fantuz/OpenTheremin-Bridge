@@ -56,27 +56,50 @@ impl ActiveNotes {
         }
     }
 
+    pub(super) fn finish(
+        self,
+        midi: &mut impl MidiSink,
+        stats: &mut BridgeStats,
+        result: anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        match self.release(midi, stats) {
+            Ok(()) => result,
+            Err(cleanup) => match result {
+                Err(original) if super::terminal_midi_error(&original) => Err(original),
+                Err(original) => {
+                    Err(cleanup.context(format!("MIDI cleanup failed after {original:#}")))
+                }
+                Ok(()) => Err(cleanup.context("MIDI cleanup failed")),
+            },
+        }
+    }
+
     /// Best effort on the original sink only. A failed send must never queue
     /// cleanup for a replacement device or mask the original disconnect.
-    pub(super) fn release(self, midi: &mut impl MidiSink, stats: &mut BridgeStats) {
+    fn release(self, midi: &mut impl MidiSink, stats: &mut BridgeStats) -> anyhow::Result<()> {
         let mut send = |bytes: [u8; 3]| {
-            if midi.send(&bytes).is_err() {
+            if let Err(error) = midi.send(&bytes) {
                 stats.output_errors = stats.output_errors.saturating_add(1);
+                if super::terminal_midi_error(&error) {
+                    return Err(error);
+                }
             }
+            Ok(())
         };
         for (channel, state) in (0_u8..16).zip(self.0) {
             if state.voices > MAX_VOICES {
-                send([0xB0 | channel, 123, 0]);
+                send([0xB0 | channel, 123, 0])?;
             } else if state.voices > 0 {
                 for (key, count) in (0_u8..128).zip(state.keys) {
                     for _ in 0..count {
-                        send([0x80 | channel, key, 0]);
+                        send([0x80 | channel, key, 0])?;
                     }
                 }
             }
             if state.sustain {
-                send([0xB0 | channel, 64, 0]);
+                send([0xB0 | channel, 64, 0])?;
             }
         }
+        Ok(())
     }
 }

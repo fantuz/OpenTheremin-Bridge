@@ -24,7 +24,7 @@ const MIDI_DISCOVERY_COMMAND: &str = "list-midi-outputs";
 #[derive(Debug, Parser)]
 #[command(
     name = "opentheremin-bridge",
-    version,
+    version = opentheremin_bridge::BUILD_VERSION,
     about = "Bridge OpenTheremin USB serial MIDI to a native MIDI output"
 )]
 struct Cli {

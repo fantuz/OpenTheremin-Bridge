@@ -15,6 +15,9 @@ enum Step {
     Timeout,
     Unplug,
     FailSend,
+    FailFinish,
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    IdleExit,
     Stop,
 }
 
@@ -85,6 +88,25 @@ impl Read for SerialInput {
 }
 
 impl MidiSink for Output {
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    fn check_health(&mut self) -> Result<()> {
+        let mut steps = self.0.steps.borrow_mut();
+        if matches!(steps.front(), Some(Step::IdleExit)) {
+            steps.pop_front();
+            return Err(anyhow!("idle child exited")).context(windows_midi::HostFailure);
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        let mut steps = self.0.steps.borrow_mut();
+        if matches!(steps.front(), Some(Step::FailFinish)) {
+            steps.pop_front();
+            bail!("simulated close failure");
+        }
+        Ok(())
+    }
+
     fn send(&mut self, bytes: &[u8]) -> Result<()> {
         let mut steps = self.0.steps.borrow_mut();
         #[cfg(all(windows, feature = "windows-midi-services"))]
@@ -322,6 +344,56 @@ fn virtual_target_validation_is_separate_from_existing_destination_names() {
         })
         .is_ok()
     );
+}
+
+#[test]
+fn shutdown_is_checked_on_stop_and_once_and_preserves_primary_cause() {
+    let mut stopped = FakeBackend::new([Stop, Step::FailFinish]);
+    assert_eq!(
+        stopped.run(&config()).unwrap_err().to_string(),
+        "simulated close failure"
+    );
+    for reconnect in [false, true] {
+        let mut backend = FakeBackend::new([Unplug, Step::FailFinish]);
+        let err = backend
+            .run(&BridgeConfig {
+                reconnect,
+                ..config()
+            })
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("serial read failed"));
+        assert!(format!("{err:#}").contains("simulated close failure"));
+        assert_eq!(backend.delays.len(), 0);
+    }
+}
+
+#[cfg(all(windows, feature = "windows-midi-services"))]
+#[test]
+fn virtual_host_loss_during_cleanup_is_terminal_even_on_usb_disconnect() {
+    for (held, end) in [(&[0x91, 64, 90], Unplug), (&[0xB1, 64, 127], Stop)] {
+        let mut backend = FakeBackend::new([Bytes(held), end, Step::HostFailure, Step::FailFinish]);
+        let err = backend.run(&virtual_config()).unwrap_err();
+        assert!(err.is::<windows_midi::HostFailure>());
+        let details = format!("{err:#}");
+        assert!(details.contains("simulated close failure"));
+        assert!(details.contains("MIDI cleanup failed"));
+        if held[0] == 0x91 {
+            assert!(details.contains("serial read failed"));
+        }
+        assert_eq!(backend.delays.len(), 0);
+        assert_eq!(backend.script.output.borrow().len(), 1);
+    }
+}
+
+#[cfg(all(windows, feature = "windows-midi-services"))]
+#[test]
+fn idle_host_loss_is_detected_during_silence_and_usb_backoff() {
+    for step in [Timeout, Unplug] {
+        let mut backend = FakeBackend::new([step, Step::IdleExit]);
+        let err = backend.run(&virtual_config()).unwrap_err();
+        assert!(err.is::<windows_midi::HostFailure>());
+        assert_eq!(backend.script.output.borrow().len(), 1);
+    }
 }
 
 #[test]

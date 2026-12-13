@@ -14,13 +14,15 @@ use super::{MidiSink, MidiTarget, PortMatch, connect_midi_output, ump};
 
 const HOST: &str = "opentheremin-midi-host.exe";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 #[derive(Debug)]
 pub(super) struct HostFailure;
 
 impl std::fmt::Display for HostFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Windows virtual MIDI stopped. Check Windows MIDI Services or select an existing output")
+        f.write_str("Windows virtual MIDI stopped")
     }
 }
 
@@ -53,10 +55,21 @@ impl MidiSink for Output {
         }
     }
 
+    fn check_health(&mut self) -> Result<()> {
+        if let Self::Virtual(source) = self {
+            source.check_running().context(HostFailure)?;
+        }
+        Ok(())
+    }
+
     fn finish(&mut self) -> Result<()> {
         match self {
             Self::Existing(_) => Ok(()),
-            Self::Virtual(source) => source.close(),
+            Self::Virtual(source) => {
+                source.close(CLOSE_TIMEOUT)?;
+                windows_virtual_status().context("Port closed but Windows MIDI did not pass its health check. Refresh before retrying")?;
+                Ok(())
+            }
         }
     }
 }
@@ -66,8 +79,8 @@ impl MidiSink for Output {
 /// # Errors
 /// Returns the host's diagnostic if unavailable or the probe times out.
 pub fn windows_virtual_status() -> Result<String> {
-    let (mut host, status) = Source::start(&["--probe"], Duration::from_millis(1500))?;
-    host.close()?;
+    let (mut host, status) = Source::start(&["--probe"], PROBE_TIMEOUT)?;
+    host.close(Duration::from_millis(300))?;
     Ok(status
         .strip_prefix("OK ")
         .context("Invalid MIDI probe response")?
@@ -78,6 +91,7 @@ pub(super) struct Source {
     child: Child,
     input: Option<ChildStdin>,
     replies: Receiver<u8>,
+    closed: bool,
 }
 
 impl Source {
@@ -90,8 +104,16 @@ impl Source {
     fn start(args: &[&str], timeout: Duration) -> Result<(Self, String)> {
         // Never search PATH or the caller's working directory for the helper.
         let path = std::env::current_exe()?.with_file_name(HOST);
-        let mut child = Command::new(path)
+        let mut command = Command::new(path);
+        command
             .args(args)
+            .arg("--parent")
+            .arg(std::process::id().to_string());
+        Self::spawn(&mut command, timeout)
+    }
+
+    fn spawn(command: &mut Command, timeout: Duration) -> Result<(Self, String)> {
+        let mut child = command
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -104,6 +126,7 @@ impl Source {
             input: child.stdin.take(),
             child,
             replies,
+            closed: false,
         };
         let output = source
             .child
@@ -123,11 +146,19 @@ impl Source {
                 let mut ack = [0];
                 while reader.read_exact(&mut ack).is_ok() && send.send(ack[0]).is_ok() {}
             })?;
-        let Ok(line) = status.recv_timeout(timeout) else {
-            // No handshake means the service may be stuck before opening
-            // a session. Do not also spend the graceful shutdown timeout.
-            let _ = source.child.kill();
-            bail!("Windows MIDI host stopped or timed out. Check the service before retrying");
+        let line = match status.recv_timeout(timeout) {
+            Ok(line) => line,
+            Err(error) => {
+                source.terminate();
+                match error {
+                    mpsc::RecvTimeoutError::Timeout => bail!(
+                        "Windows MIDI timed out. Check the service and Windows Update before retrying"
+                    ),
+                    mpsc::RecvTimeoutError::Disconnected => {
+                        bail!("Windows MIDI host exited before startup. Check the runtime files")
+                    }
+                }
+            }
         };
         if let Some(error) = line.strip_prefix("ERROR ") {
             bail!("{error}");
@@ -154,27 +185,133 @@ impl Source {
         Ok(())
     }
 
-    fn close(&mut self) -> Result<()> {
+    fn check_running(&mut self) -> Result<()> {
+        if let Some(status) = self.child.try_wait()? {
+            bail!("Windows MIDI host exited unexpectedly ({status})");
+        }
+        Ok(())
+    }
+
+    fn terminate(&mut self) {
         drop(self.input.take());
-        let deadline = Instant::now() + Duration::from_millis(1500);
+        if self.child.kill().is_ok() {
+            let _ = self.child.wait();
+        }
+        self.closed = true;
+    }
+
+    fn close(&mut self, timeout: Duration) -> Result<()> {
+        if self.closed {
+            return Ok(());
+        }
+        drop(self.input.take());
+        let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
             if let Some(status) = self.child.try_wait()? {
+                self.closed = true;
                 ensure!(status.success(), "Windows MIDI host exited with {status}");
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(5));
         }
-        if self.child.kill().is_ok() {
-            let _ = self.child.wait();
-        }
-        bail!(
-            "Windows MIDI shutdown timed out. A stale MIDI port may remain until Windows MIDI Service restarts"
-        )
+        self.terminate();
+        bail!("Windows MIDI shutdown timed out. Save work and restart Windows if MIDI stalls")
     }
 }
 
 impl Drop for Source {
     fn drop(&mut self) {
-        let _ = self.close();
+        let _ = self.close(Duration::from_millis(300));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A real child process drives the pipe protocol on Windows Server CI.
+    // Never load the native API or open a serial or MIDI device here.
+    fn mock(script: &str, timeout: Duration) -> Result<Source> {
+        let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let mut child = Command::new(shell);
+        child.args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ]);
+        let (source, status) = Source::spawn(&mut child, timeout)?;
+        ensure!(status == "READY", "unexpected response {status}");
+        Ok(source)
+    }
+
+    const START: Duration = Duration::from_secs(10);
+    const SLOW: &str = "[Threading.Thread]::Sleep(30000)";
+
+    #[test]
+    fn host_start_errors_distinguish_exit_stall_and_service_refusal() {
+        let start = |script, timeout| mock(script, timeout).err().unwrap().to_string();
+        assert!(start("exit 1", START).contains("exited before startup"));
+        assert!(start(SLOW, Duration::from_millis(100)).contains("timed out"));
+        assert_eq!(
+            start("[Console]::WriteLine('ERROR no transport')", START),
+            "no transport"
+        );
+    }
+
+    #[test]
+    fn host_accepts_little_endian_frames_once_and_eof_completes_shutdown() {
+        let mut source = mock(
+            r"
+            [Console]::WriteLine('READY')
+            $inputPipe = [IO.BinaryReader]::new([Console]::OpenStandardInput())
+            foreach ($frame in @('41-12-B1-20-00-00-00-00', '01-7D-03-30-00-00-00-02')) {
+                if ([BitConverter]::ToString($inputPipe.ReadBytes(8)) -ne $frame) {exit 2}
+                [Console]::Write('+')
+            }
+            if ($inputPipe.BaseStream.ReadByte() -ne -1) {exit 3}
+        ",
+            START,
+        )
+        .unwrap();
+        source.packet(0x20B1_1241, None).unwrap();
+        source.packet(0x3003_7D01, Some(0x0200_0000)).unwrap();
+        source.close(CLOSE_TIMEOUT).unwrap();
+        assert!(source.child.try_wait().unwrap().unwrap().success());
+        source.close(Duration::ZERO).unwrap();
+    }
+
+    #[test]
+    fn a_stalled_send_or_negative_ack_disables_further_writes() {
+        for (reply, reason) in [(SLOW, "timed out"), ("[Console]::Write('-')", "rejected")] {
+            let script = format!("[Console]::WriteLine('READY'); {reply}");
+            let mut source = mock(&script, START).unwrap();
+            assert!(
+                source
+                    .packet(0x20B1_1241, None)
+                    .unwrap_err()
+                    .to_string()
+                    .contains(reason)
+            );
+            assert!(source.input.is_none());
+            assert!(
+                source
+                    .packet(0x20B1_1241, None)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Closed")
+            );
+        }
+    }
+
+    #[test]
+    fn hung_shutdown_is_reported_and_reaped() {
+        let script = format!("[Console]::WriteLine('READY'); {SLOW}");
+        let mut source = mock(&script, START).unwrap();
+        let error = source.close(Duration::from_millis(80)).unwrap_err();
+        assert!(error.to_string().contains("shutdown timed out"));
+        assert!(source.child.try_wait().unwrap().is_some());
     }
 }
