@@ -283,7 +283,7 @@ summary .row{gap:12px}
  <summary><span class="row"><svg viewBox="0 0 24 24"><path d="M8 3v5m8-5v5m-11 0h14v2q0 7-7 7t-7-7ZM12 17v5"/></svg> Hardware &amp; MIDI <span class="cap" id="connected"></span></span><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></summary>
  <div class="ports">
   <div><h2>OpenTheremin V4 input</h2>
-   <p>Use the V4 controller firmware with its default CC7 and CC18 assignments on channel 2. Close other serial apps, then choose the USB port. Stop disconnects it.</p>
+   <p>Use the V4 controller firmware with its default CC7 and CC18 assignments on channel 2. Close other serial apps, then choose the USB port. Stop disconnects it. <a style="color:var(--orange);text-decoration:underline" href="https://github.com/fantuznet/OpenTheremin_V4_with_MIDI#installation">Firmware and setup</a></p>
    <button id="serial">Connect USB serial</button>
    <p id="serialMsg" class="msg" role="status">Web Serial · 31,250 baud</p>
   </div>
@@ -307,6 +307,7 @@ const pad = $('pad'), keys = $('keys'), canvas = $('scope'), g = canvas.getConte
 let playing = false, note = 69, level = .58, waveform = 'sine', snap = false, octave = 4;
 let ctx, osc, amp, master, owner = null, pointer = null, scheduled = false;
 let serialPort, reader, midi, output, midiLevel, midiPitch, serialCount = 0;
+let serialPending=false, serialGeneration=0;
 let rod = null, loop = 0;
 let peer=null;
 const buttons = [], letters = 'AWSEDFTGYHUJK';
@@ -489,7 +490,7 @@ mobile.addEventListener?.('change',()=>{if(!mobile.matches)stopTilt()});
 tiltButton.onclick=async()=>{
  if(tiltSession){stopTilt();return}
  if(peer?.receive)disconnectPeer('Disconnected for local play.');
- if(reader||serialPort){tiltInfo.textContent='Disconnect USB before starting tilt.';return}
+ if(serialPending||reader||serialPort){tiltInfo.textContent='Disconnect USB before starting tilt.';return}
  const motion=window.DeviceMotionEvent,orientation=window.DeviceOrientationEvent;
  if(!window.isSecureContext||(!motion&&!orientation)){
   tiltInfo.textContent='Motion sensors are unavailable here. Open the HTTPS page on a phone, or use the pad.';
@@ -535,6 +536,7 @@ function stop(){
  disconnectPeer();
  stopTilt();
  release();
+ serialGeneration++;
  if(reader)reader.cancel().catch(()=>{});
 }
 $('stop').onclick=stop;
@@ -613,6 +615,8 @@ for(const el of [pad,keys]){
  el.onpointerdown=e=>{
   if(e.button!==0||pointer!==null)return;
   stopTilt();
+  // Releasing the remote voice clears pointer. Do it before local capture.
+  if(peer?.receive)disconnectPeer('Disconnected for local play.');
   e.preventDefault();el.setPointerCapture(e.pointerId);pointer=e.pointerId;
   gesture(el,e);
  };
@@ -722,14 +726,20 @@ const serial=$('serial');
 if(!navigator.serial){serial.disabled=true;$('serialMsg').textContent='Web Serial unavailable. Try desktop Chrome or Edge over HTTPS.'}
 serial.onclick=async()=>{
  if(reader){stop();return}
+ if(serialPending)return;
+ serialPending=true;
+ const generation=++serialGeneration;
  disconnectPeer();
  stopTilt();
  serial.disabled=true;
  let msg='Serial port closed.';
  try {
   if(!ensureAudio())return;
-  serialPort=await navigator.serial.requestPort();
-  await serialPort.open({baudRate:31250});
+  const port=await navigator.serial.requestPort();
+  if(generation!==serialGeneration)return;
+  await port.open({baudRate:31250});
+  serialPort=port;
+  if(generation!==serialGeneration)return;
   reader=serialPort.readable.getReader();
   loop=serialCount=0;rod=null;
   const parse=parser();
@@ -738,7 +748,7 @@ serial.onclick=async()=>{
   portsStatus();
   while(true){
    const {value,done}=await reader.read();
-   if(done)break;
+   if(done||generation!==serialGeneration)break;
    parse(value);
   }
  } catch(e){msg=e.name==='NotFoundError'?'No serial port selected.':'USB unavailable. Check the port, permissions and 31,250 baud support.'}
@@ -747,6 +757,7 @@ serial.onclick=async()=>{
   serial.disabled=true;
   if(reader){reader.releaseLock();reader=null}
   if(serialPort){await serialPort.close().catch(()=>{});serialPort=null}
+  serialPending=false;
   serial.textContent='Connect USB serial';serial.disabled=false;
   $('serialMsg').textContent=msg;portsStatus();
  }
@@ -881,7 +892,7 @@ async function makeCode(p,description){
 }
 function startPeer(receive){
  if(peer)return;
- if(reader||serialPort){peerText('Disconnect USB before pairing.');return}
+ if(serialPending||reader||serialPort){peerText('Disconnect USB before pairing.');return}
  if(!window.RTCPeerConnection){peerText('This browser does not support WebRTC. Use the local instrument.');return}
  stopTilt();release();
  if(!ensureAudio())return;

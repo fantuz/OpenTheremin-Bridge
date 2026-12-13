@@ -213,6 +213,11 @@ Run the test both idle and under representative desktop load.
 
 ## Phone companion
 
+CI runs the two-page test in Chromium. It checks that a local pad or
+piano press can take over a phone note and release it, that Stop cancels
+a pending USB connection, and that fragmented simulated serial input
+produces the expected controllers. The test uses no physical devices.
+
 With Node, Playwright and Chromium available, run
 `node scripts/test-companion.cjs`. Set `BROWSER_CHANNEL=msedge` to use an
 installed Edge. The test pairs an offline desktop page with a local copy

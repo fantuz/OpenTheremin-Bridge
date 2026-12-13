@@ -45,6 +45,15 @@ Lower the right edge to raise pitch, and lift the top edge for more volume.
 **Recenter** sets a new resting position. Motion needs permission and a
 compatible phone browser on HTTPS. The pad and keys also work offline.
 
+**Using a V4 in the browser.** Open **Hardware & MIDI** in a compatible
+desktop browser such as Edge or Chrome. Close the desktop Bridge and serial
+monitor before choosing **Connect USB serial**. Select the V4 at 31,250 baud
+with the default channel 2 CC7 and CC18 assignments. The browser synthesizes
+sound even when the firmware build mutes the board's audio. Select **Stop**
+to release USB before returning to the desktop app. For optional Web MIDI,
+choose **Enable MIDI** and an existing destination. Only enable the output
+you intend to control. [V4 firmware and setup](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI#installation)
+
 The next desktop packages include a [single-file companion](companion/phone-theremin.html).
 Open that HTML file or use the [installed shortcut](docs/releasing.md#phone-companion).
 The new CLI command `opentheremin-bridge companion` writes a fresh copy in
