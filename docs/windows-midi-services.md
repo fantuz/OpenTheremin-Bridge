@@ -189,12 +189,32 @@ to **Off** and start again. Recheck the selected input before performing.
 
 With loopMIDI, Bridge sends to an existing Windows MIDI output. With the
 built-in port, a separate Bridge helper sends each packet to Windows MIDI
-Services and acknowledges the send. You have one fewer app to configure,
-but the change in routing alone does not predict the delay at the receiver.
-We have yet to measure both routes on the same hardware. USB delivery,
-Windows scheduling and the receiving app all contribute. [Test both under the same load](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md#latency-measurement)
-before choosing based on timing. For a live set, use the route you have
-already checked with your controller, mappings and receiving app.
+Services and acknowledges the send. The [v0.4.0 comparison](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679456068)
+timed delivery to a WinMM receiver starting at the Bridge parser. It used
+simulated channel 2 CC7 and CC18 on one Windows 11 PC.
+
+| Main test pattern | loopMIDI median | Built-in median |
+| --- | ---: | ---: |
+| One CC every 10 ms | 0.264 ms | 0.134 ms |
+| One CC every 4 ms | 0.258 ms | 0.126 ms |
+| Two CCs together every 4 ms | 0.303 ms | 0.122 ms |
+| One CC every 1 ms | 0.147 ms | 0.076 ms |
+
+For pairs, the clock started when both messages entered the parser together.
+The second message includes the wait for the first dispatch. Compare routes
+within each row. The fastest pattern kept the sender thread active, which
+can affect Windows scheduling.
+
+Across the main and repeat tests, each route delivered 23,000 timed messages
+in order. Two loopMIDI messages took about 4.28 ms. Neither route exceeded
+1 ms in the repeat. The cause of the two delays is unknown.
+
+Try the built-in port first on a compatible PC. Keep loopMIDI if you need
+a persistent port or prefer your existing mappings. For a live set, verify
+delivery, reconnects and mappings with your own controller and app. This
+test excluded the physical board, USB, DJ software and audio processing.
+[Measure the full path under the same load](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md#latency-measurement)
+before drawing conclusions about hand-to-effect response.
 
 ## Troubleshooting
 
@@ -249,8 +269,8 @@ already checked with your controller, mappings and receiving app.
 | loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.4.0 build with your receiving app. |
 | Built-in Windows MIDI | The [v0.4.0 release test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151) used simulated serial input and an independent WinMM receiver on Windows 11 26H2. All 750 expected messages matched over 30 cycles, with the receiver both closed first and left open. No service restarts were needed. | Physical USB, MIDI-OX and rekordbox confirmation on the target PC. |
 
-The two tests used different setups. They establish that messages reached
-the receiver in each setup. They do not rank latency or reliability.
+These earlier tests used different setups. The [matched routing comparison](#performance-and-stability)
+used the same PC and receiver for both routes with simulated input.
 
 The [earlier RC2 test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7677718227)
 found that the previous virtual-device implementation stalled Windows MIDI

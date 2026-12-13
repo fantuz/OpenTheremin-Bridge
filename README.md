@@ -38,9 +38,11 @@ signature and ships without Apple notarization.
 
 ## Choose a Windows MIDI route
 
-**Already using loopMIDI? Keep your existing port and mappings.** In Bridge,
-select the same port you used before. v0.4.0 adds a second option for
-Windows 11 PCs that can create a port through Windows MIDI Services.
+**For a new setup on a supported Windows 11 PC, try the built-in port first.**
+It saves you an extra app and had lower median latency in our
+[Windows routing test](#windows-midi-latency-and-delivery). **Already using
+loopMIDI?** Keep it if you want your port to stay visible between sessions,
+have working mappings or need compatibility with an older Windows setup.
 
 | If you want to… | Choose in Bridge under **MIDI output destination** | Choose as **input** in MIDI-OX or rekordbox |
 | --- | --- | --- |
@@ -54,10 +56,7 @@ and the loopback transport. [Check availability](docs/windows-midi-services.md#c
 before downloading any optional Microsoft files. Existing loopMIDI users
 can skip this check.
 
-Both routes carry the same controller values. At 31,250 baud a three-byte
-Control Change takes **0.96 ms on the serial wire**. We have yet to measure
-end-to-end latency on the same hardware with both routes.
-[Performance and stability](docs/windows-midi-services.md#performance-and-stability) · [Switch routes](docs/windows-midi-services.md#switch-routes-without-losing-your-setup)
+Both routes carry the same controller values. [Compare performance and stability](docs/windows-midi-services.md#performance-and-stability) · [Switch routes](docs/windows-midi-services.md#switch-routes-without-losing-your-setup)
 
 ## Desktop quick start
 
@@ -162,6 +161,35 @@ B1 78 00    All Sound Off
 - On **macOS and Linux**, the native MIDI test uses a separate receiver and
   simulated serial input. [Live Theremin tests](https://github.com/fantuz/OpenTheremin-Bridge/issues/13)
   still require physical hardware.
+
+### Windows MIDI latency and delivery
+
+On one Windows 11 PC, the built-in port had lower median latency in all
+24 matched comparisons. At 250 individual Control Changes per second,
+the main test measured **0.126 ms built-in** and **0.258 ms via loopMIDI**.
+
+The table combines all traffic patterns across the main and repeat tests.
+Each route delivered all 23,000 timed messages in order. For example,
+99% of messages on the built-in route arrived within 0.249 ms (p99).
+
+| Windows route | Median | p99 | Maximum | Over 1 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Built-in | 0.115 ms | 0.249 ms | 0.442 ms | 0 |
+| loopMIDI | 0.272 ms | 0.513 ms | 4.279 ms | 2 |
+
+Both delays over 1 ms affected the second CC in a pair on loopMIDI.
+They did not recur in the repeat test. Their cause is unknown.
+Neither route required a MIDI service restart.
+
+A test harness built from v0.4.0 sent simulated CC7 and CC18 through real
+Windows MIDI ports. We timed each message from Bridge parser input to a
+WinMM receiver callback in the same process. The test excluded the physical
+Theremin, USB, rekordbox and audio processing. It also excluded the
+**0.96 ms on the serial wire** for a full three-byte CC at 31,250 baud.
+These results cannot predict hand-to-effect latency or long-term
+reliability on your PC.
+
+[Results by traffic pattern and test method in issue #4](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679456068)
 
 ## Why a full MIDI parser matters
 

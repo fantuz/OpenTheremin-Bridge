@@ -144,8 +144,12 @@ timer. USB delivery, OS scheduling, output calls and receiver processing
 also affect the time from a hand movement to an audible change.
 
 The 1–5 ms end-to-end target on a normally loaded desktop is a test goal.
-There is no measured latency ranking for the two Windows routes. Use the [latency measurement procedure](testing.md#latency-measurement)
-to compare them under the same conditions.
+The [v0.4.0 Windows comparison](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679456068)
+used simulated input and measured from parser entry to a WinMM receive
+callback in the same process. The built-in port had lower median latency
+on that PC. The benchmark excludes serial transmission, USB and audio
+processing. Use the [hardware measurement procedure](testing.md#latency-measurement)
+to compare the full path under the same conditions.
 
 ## Platform backends
 
