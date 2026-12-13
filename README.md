@@ -17,7 +17,7 @@ for terminal use and troubleshooting.
 
 [Play the phone theremin](https://fantuz.github.io/OpenTheremin-Bridge/) · [Phone and desktop pairing](#phone-theremin)
 
-[V4 web controller and USB monitor](https://fantuznet.github.io/OpenTheremin_V4_with_MIDI/) · [Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.2.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
+[V4 web controller and USB monitor](https://fantuznet.github.io/OpenTheremin_V4_with_MIDI/) · [Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.3.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0)
 
 ## Downloads
 
@@ -115,9 +115,14 @@ Both routes carry the same controller values. [Compare performance and stability
 3. On Windows, choose **one** route from the table above. For the built-in
    port, wait for **Windows MIDI ready**. On macOS or Linux, select
    **Create virtual port — OpenTheremin MIDI** or an existing destination.
-4. Select **Start bridge**. In the receiving app choose the matching
-   **input only**. Leave the matching output unselected to avoid feedback.
-   If the app only scans at startup, open it after starting Bridge.
+4. Select **Start bridge** and wait for **Connected**. Then open or rescan
+   the receiving app and choose the matching **input only**. Leave its
+   matching output unselected to avoid feedback.
+
+On Windows, **Windows MIDI ready** means the API is available. An input
+can appear while Bridge is still connecting. If the sent count rises but
+the receiver is silent, leave Bridge running, deselect that input, apply
+the change and select it again. [Windows troubleshooting](docs/windows-midi-services.md#troubleshooting)
 
 With the default controller settings, moving a hand near the volume loop
 changes **CC7** and moving it near the pitch rod changes **CC18**, both on
@@ -197,9 +202,12 @@ tracks independent routes and reconnection within one process.
 
 ## Firmware compatibility
 
-Use the [OpenTheremin V4 controller firmware v2.2.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0).
+Use the [OpenTheremin V4 controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0).
 The desktop app expects **31,250 baud, 8 data bits, no parity, and 1 stop bit**.
-The default muted controller build supports three-byte MIDI compatibility.
+Choose **MIDI only** for a silent controller or **Audio + MIDI** for the V4’s onboard synthesizer.
+Both v2.3.0 downloads use the same three-byte MIDI profile. Bridge v0.4.0
+works with either image without an app update. Audio stays on the V4’s jack.
+[Audio setup and verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/14)
 The firmware and Bridge must use the same baud rate. [Controller firmware verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/11) · [Firmware and Bridge compatibility](docs/firmware-compatibility.md)
 
 Fresh controller settings send the following channel 2 messages. A valid

@@ -105,8 +105,9 @@ compiled on every platform even though CI artifacts are not yet presented as
 signed releases.
 
 The [firmware contract workflow](../.github/workflows/firmware-contract.yml)
-also rebuilds the paired Uno firmware and compares simulated UART bytes and
-SHA-256 hashes on Windows, macOS and Linux. An additional Ubuntu job runs
+rebuilds v2.3.0 for MIDI only, Audio + MIDI and variable-length messages.
+It compares simulated UART bytes and SHA-256 hashes on Windows, macOS and Linux.
+Rust tests replay the captured streams across every possible two-chunk split. An additional Ubuntu job runs
 the same comparison against the firmware's current `main`. The workflow
 runs on pull requests, pushes to `main`, manual dispatch, and weekly to
 detect changes made only in the firmware repository.

@@ -66,7 +66,8 @@ explicitly in a shortcut or script to avoid surprises.
    OpenTheremin MIDI**. Bridge creates this port only when selected.
    Wait for **Windows MIDI ready**. If the option is unavailable,
    [check Windows MIDI](#check-windows-midi) or [use loopMIDI](#use-loopmidi).
-2. Select **Start bridge**. Open or rescan the receiving app, then select
+2. Select **Start bridge**. Wait for **Connected** in the GUI or the
+   `connected:` line in the CLI. Open or rescan the receiving app, then select
    **OpenTheremin MIDI** as its input. Windows also lists a matching
    output. Leave it unselected to avoid a return path.
 3. When finished, use **Stop bridge** so Bridge can remove the port.
@@ -218,11 +219,33 @@ before drawing conclusions about hand-to-effect response.
 
 ## Troubleshooting
 
+**If Bridge counts messages but Windows receives none**, keep Bridge running.
+In MIDI-OX, open **Options → MIDI Devices**, deselect **OpenTheremin MIDI**
+under Inputs and click **OK**. Reopen the dialog and select that input again.
+Leave the matching output unselected. Other receivers may need an input rescan.
+
+Windows can list the native input before Bridge has connected. **Windows MIDI
+ready** is the availability check. **Connected** means Bridge has opened
+the MIDI sender and serial port. The sent counter records messages accepted
+by the output. Only a receiver can confirm delivery.
+
+In one Windows 11 trial with v0.4.0 and the V4 at 31,250 baud, a receiver
+opened about 62 ms before the connection log and saw no data. Reopening the
+same input delivered 633 messages without restarting the service or Bridge.
+Three further runs that opened the first receiver 0.8 seconds after discovery
+matched every complete message. Use **Connected** as the cue. These timings
+are observations from one PC. Other systems may differ.
+
+A final `truncated=1` on Stop can mean the next frame had only partly arrived.
+Two raw captures ended on `B1`, the first byte of a channel 2 CC. Bridge
+discarded the partial frame. If truncations increase during ongoing playback,
+check the baud rate and the raw serial stream.
+
 | What you see | What to check |
 | --- | --- |
 | No serial data | Check the COM port, 31,250 baud and Play mode. Close the old serial converter. After opening the port, wait for startup and move a hand. |
 | No loopMIDI destination | Confirm the port exists and loopMIDI is running under your Windows account. Choose **Refresh ports**. A missing optional Windows API does not prevent this route. |
-| No built-in input | Check **Windows MIDI ready** and start Bridge before rescanning inputs. If **Virtual port unavailable** appears, [check the requirement shown](#check-windows-midi). |
+| No built-in input | Wait for **Connected** before rescanning inputs. If **Virtual port unavailable** appears, [check the requirement shown](#check-windows-midi). |
 | Decoded messages but no response | The monitor shows parsed data. Check that the sent count rises, then select the matching input in MIDI-OX. A successful send confirms the output accepted a message. Only the receiver confirms delivery. |
 | MIDI-OX works but the effect does not move | Check the selected input, channel and CC in the receiving app. Close MIDI-OX if the app cannot open the port, then try Learn again. |
 | Repeated or doubled changes | Enable only the intended input and leave the matching output unselected. Look for a second mapping or a route that sends messages back to the same port. |
@@ -296,7 +319,7 @@ Live Windows MIDI tests require a supported Windows 11 client.
 
 ## Physical controller checks
 
-Connect a Theremin running [controller firmware v2.2.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
+Connect a Theremin running [controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0)
 at 31,250 baud. Confirm CC7 and CC18 in MIDI-OX with the default channel 2
 settings, then verify rekordbox MIDI Learn. Disconnect and reconnect USB
 while Bridge runs, and check that events resume on the same port. Stop
