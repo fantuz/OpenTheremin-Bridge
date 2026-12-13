@@ -1,8 +1,8 @@
-OpenTheremin Bridge | Windows MIDI 0.4.0 RC2 | Windows 11 x64
+OpenTheremin Bridge | Windows MIDI 0.4.0 RC3 | Windows 11 x64
 ===============================================================
 
-Test build only. A Windows MIDI Services bug can stall MIDI for other
-applications when the virtual port closes. Save work before testing.
+Test build only. Bridge creates and removes a temporary Windows MIDI
+loopback pair. Keep all files from this build together. Save work first.
 Avoid using this build in a live set. Keep stable v0.3.0 and loopMIDI.
 
 1. Extract this whole ZIP to a new folder you can write to. Keep the
@@ -16,9 +16,10 @@ Avoid using this build in a live set. Keep stable v0.3.0 and loopMIDI.
    the optional Get-MIDI-Preview.exe described below, then reopen Bridge.
 4. Select Start bridge. The GUI uses 31,250 baud. In MIDI-OX or rekordbox,
    select OpenTheremin MIDI as INPUT. Start the receiver after the bridge
-   if it only discovers ports at startup. Do not enable a return route.
-5. Try CC7 and CC18. Close the receiver before stopping Bridge as a
-   precaution. If a port remains, the host reports a timeout, or other
+   if it only discovers ports at startup. Windows also lists a matching
+   output. Leave that output unselected and disable any return route.
+5. Try CC7 and CC18. Stop Bridge normally so it can remove its pair.
+   If a port remains, the host reports a timeout, or other
    apps lose MIDI, stop testing. Save work, close MIDI apps, and restart
    Windows when convenient. Install Windows updates before trying again.
    This RC never restarts MIDI services or changes Windows MIDI settings.
@@ -57,18 +58,18 @@ After a failed stop, use Refresh ports only once the service is responsive.
 
 Build and test scope
 --------------------
-The GUI and CLI identify this preview as 0.4.0-rc.2. The host, GUI and CLI
+The GUI and CLI identify this preview as 0.4.0-rc.3. The host, GUI and CLI
 are statically linked to the Microsoft C runtime. Get-MIDI-Preview.exe is
 built from the included source for Windows .NET Framework. All are unsigned.
 
-RC2 checks for host exit while the controller is idle, waits for shutdown
-and checks service health again after a normal close. The GUI reports
-failures and requires a fresh check before another attempt. This helps
-diagnose the Windows issue. It cannot repair a stalled Windows service.
+RC3 uses a temporary loopback pair instead of the RC2 virtual device.
+Bridge checks for removal and service health on close. Killing the native
+host can leave a pair behind until the service restarts. After an error,
+use Refresh ports once the service is responsive.
 CI simulates host failures. Real controller and MIDI app tests on Windows
 11 are still needed for this candidate.
 
 https://github.com/fantuz/OpenTheremin-Bridge/pull/22
 https://github.com/fantuz/OpenTheremin-Bridge/issues/4
-https://github.com/microsoft/MIDI/issues/1348#issuecomment-6963546344
+https://microsoft.github.io/MIDI/sdk-reference/Transports/Loopback/MidiLoopbackManager/
 https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.3.0

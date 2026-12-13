@@ -7,8 +7,7 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Devices.Midi2.h>
 #include <winrt/Windows.Devices.Midi2.Diagnostics.h>
-#include <winrt/Windows.Devices.Midi2.Enumeration.h>
-#include <winrt/Windows.Devices.Midi2.Transports.Virtual.h>
+#include <winrt/Windows.Devices.Midi2.Transports.Loopback.h>
 #include <array>
 #include <cstdint>
 #include <cwchar>
@@ -19,8 +18,8 @@
 #include <thread>
 
 namespace midi = winrt::Windows::Devices::Midi2;
-namespace info = midi::Enumeration;
-namespace virt = midi::Transports::Virtual;
+namespace loopback = midi::Transports::Loopback;
+using Loopbacks = loopback::MidiLoopbackManager;
 
 static void require(bool ok, char const* message) {
     if (!ok) throw std::runtime_error(message);
@@ -53,13 +52,49 @@ static void check_api() {
     require(midi::MidiApi::EnsureServiceAvailable(), "Windows MIDI Service is unavailable.");
     require(midi::MidiApi::GetCurrentlySelectedApiMode() == midi::MidiApiMode::FullWindowsMidiServicesMode,
             "Full Windows MIDI Services mode is required for WinMM clients.");
-    require(virt::MidiVirtualDeviceManager::IsTransportAvailable(),
-            "The Windows virtual MIDI transport is unavailable.");
+    require(Loopbacks::IsTransportAvailable(),
+            "The Windows MIDI loopback transport is unavailable.");
     // Enumeration can still work when the MIDI data plane is stalled. Use
     // Microsoft's internal diagnostic endpoint before publishing a device.
     auto ping = midi::Diagnostics::MidiDiagnostics::PingService(1, 500);
     require(ping && ping.Success(), "Windows MIDI Service did not answer a diagnostic ping.");
 }
+
+// Stable alphanumeric IDs let Windows reuse device registrations across starts.
+// FNV-1a hashes the UTF-16 name for identity only. A collision blocks creation,
+// never grants ownership of an existing port.
+static std::wstring port_key(winrt::hstring const& name) {
+    uint64_t hash = 14695981039346656037ULL;
+    for (wchar_t unit : name) {
+        hash = (hash ^ (unit & 0xff)) * 1099511628211ULL;
+        hash = (hash ^ (unit >> 8)) * 1099511628211ULL;
+    }
+    wchar_t key[20]{};
+    std::swprintf(key, std::size(key), L"OTB%016llX", static_cast<unsigned long long>(hash));
+    return key;
+}
+
+// A transient pair outlives its sender. The association GUID is unique to
+// this creation, even when another run uses the same endpoint IDs.
+class OwnedPair {
+    winrt::guid id;
+    bool active = true;
+public:
+    explicit OwnedPair(winrt::guid association) : id(association) {}
+    OwnedPair(OwnedPair const&) = delete;
+    OwnedPair& operator=(OwnedPair const&) = delete;
+    bool remove() noexcept {
+        if (!active) return true;
+        active = false;
+        try {
+            auto result = Loopbacks::RemoveTransientLoopback(loopback::MidiLoopbackRemovalConfig(id));
+            return result && result.Success();
+        } catch (...) {
+            return false;
+        }
+    }
+    ~OwnedPair() { remove(); }
+};
 
 static void serve(winrt::hstring const& name) {
     require(!name.empty() && name.size() <= 31 && std::wstring_view(name).find(L'\\') == std::wstring_view::npos,
@@ -67,42 +102,32 @@ static void serve(winrt::hstring const& name) {
     winrt::handle instance{CreateMutexW(nullptr, FALSE, (L"Local\\OpenTheremin-" + std::wstring(name)).c_str())};
     require(instance && GetLastError() != ERROR_ALREADY_EXISTS,
             "This MIDI source is already open. Choose a different name.");
-    // The service can retain an old device ID during teardown. Give each
-    // session a distinct alphanumeric ID, even if Windows reuses a PID.
-    GUID guid{};
-    winrt::check_hresult(CoCreateGuid(&guid));
-    auto id = std::wstring(winrt::to_hstring(winrt::guid{guid}));
-    std::erase_if(id, [](wchar_t c) { return c == L'{' || c == L'}' || c == L'-'; });
-    info::MidiDeclaredEndpointInfo declared;
-    declared.Name(name);
-    declared.ProductInstanceId(L"OTB" + id.substr(0, 16));
-    declared.SpecificationVersionMajor(1);
-    declared.SpecificationVersionMinor(1);
-    declared.SupportsMidi10Protocol(true);
-    declared.SupportsMidi20Protocol(false);
-    declared.HasStaticFunctionBlocks(true);
-    declared.DeclaredFunctionBlockCount(1);
-    info::MidiFunctionBlock block;
-    block.Number(0);
-    block.Name(name);
-    block.IsActive(true);
-    block.Direction(info::MidiFunctionBlockDirection::BlockOutput);
-    block.UIHint(info::MidiFunctionBlockUIHint::Sender);
-    block.RepresentsMidi10Connection(info::MidiFunctionBlockRepresentsMidi10Connection::YesBandwidthUnrestricted);
-    block.FirstGroup(midi::MidiGroup(uint8_t{0}));
-    block.GroupCount(1);
-
-    virt::MidiVirtualDeviceCreationConfig config(name, L"OpenTheremin USB serial MIDI", L"OpenTheremin", declared);
-    config.CreateOnlyUmpEndpoints(false);
-    config.FunctionBlocks().Append(block);
+    // Bridge writes UMP to A. Expose only B to WinMM and never connect
+    // to or remove another application's loopback.
+    const auto key = port_key(name);
+    const winrt::hstring a{key + L"A"}, b{key + L"B"};
+    auto present = [&] { return Loopbacks::DoesLoopbackAExist(a) || Loopbacks::DoesLoopbackBExist(b); };
+    require(!present(), "The MIDI port is still present. Wait for removal or choose a different name.");
+    loopback::MidiLoopbackEndpointDefinition sender(L"Bridge UMP", L"OpenTheremin sender", a);
+    loopback::MidiLoopbackEndpointDefinition receiver(name, L"OpenTheremin USB serial MIDI", b);
+    sender.CreateOnlyUmpEndpoint(true);
+    receiver.CreateOnlyUmpEndpoint(false);
+    loopback::MidiLoopbackCreationConfig config(sender, receiver);
+    const auto association = config.AssociationId();
+    require(association != winrt::guid{}, "Missing loopback association ID.");
+    auto created = Loopbacks::CreateTransientLoopback(config);
+    require(created && created.Success(), "Windows failed to create a temporary MIDI loopback pair.");
+    OwnedPair pair{association};
+    auto entry = created.CreatedLoopbackEntry();
+    require(entry && entry.AssociationId() == association, "Could not confirm MIDI loopback ownership.");
+    auto endpointA = entry.EndpointA();
+    auto endpointB = entry.EndpointB();
+    require(endpointA && endpointB && !endpointA.EndpointDeviceId().empty() &&
+            !endpointB.EndpointDeviceId().empty(), "Windows returned incomplete MIDI loopback endpoints.");
     auto session = midi::MidiSession::Create(L"OpenTheremin Bridge");
     require(!!session, "Could not create a Windows MIDI session.");
-    auto device = virt::MidiVirtualDeviceManager::CreateVirtualDevice(config);
-    require(!!device, "Could not create a virtual MIDI device.");
-    auto connection = session.CreateEndpointConnection(device.DeviceEndpointDeviceId());
-    require(!!connection, "Could not connect to the virtual device.");
-    require(connection.AddMessageProcessingPlugin(device) == midi::MidiMessageProcessingPluginAddResult::Succeeded,
-            "Could not install MIDI endpoint discovery.");
+    auto connection = session.CreateEndpointConnection(endpointA.EndpointDeviceId());
+    require(!!connection, "Could not connect to the Windows MIDI loopback.");
     require(connection.Open(), "Could not open the virtual MIDI source.");
     std::cout << "READY" << std::endl;
     auto input = GetStdHandle(STD_INPUT_HANDLE);
@@ -129,9 +154,17 @@ static void serve(winrt::hstring const& name) {
         DWORD sent = 0;
         if (!WriteFile(output, &ack, 1, &sent, nullptr) || sent != 1 || ack != '+') break;
     }
-    connection.RemoveMessageProcessingPlugin(device.PluginId());
+
     session.DisconnectEndpointConnection(connection.ConnectionId());
     session.Close();
+    require(pair.remove(), "Could not remove the temporary Windows MIDI loopback pair.");
+    // Endpoint removal can be asynchronous. Keep the name mutex until both
+    // disappear. The parent also bounds the entire shutdown and pings MidiSrv.
+    const auto deadline = GetTickCount64() + 2000;
+    while (present()) {
+        require(GetTickCount64() < deadline, "Windows still lists the MIDI loopback after removal.");
+        Sleep(20);
+    }
     require(valid, "Malformed MIDI frame.");
 }
 
@@ -150,7 +183,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc == 2 && std::wstring_view(argv[1]) == L"--probe") {
             std::cout << "OK Windows MIDI Services ("
                       << (midi::MidiApi::IsSystemProvided() ? "system" : "app-local preview")
-                      << ", full mode)" << std::endl;
+                      << ", full mode, temporary loopback)" << std::endl;
         } else if (argc == 3 && std::wstring_view(argv[1]) == L"--serve") {
             serve(argv[2]);
         } else {

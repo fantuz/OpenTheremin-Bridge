@@ -132,7 +132,7 @@ static class Preview {
         if (check) return 2;
         if (args.Length == 1) Require(File.Exists(args[0]), "Cannot find the local Microsoft package.");
         Console.WriteLine("Close Bridge first. This adds two preview files to this folder only.");
-        Console.WriteLine("On some Windows builds, closing a virtual port can stall MIDI until a restart.");
+        Console.WriteLine("Use Stop bridge to remove the temporary Windows MIDI loopback pair.");
         if (args.Length == 0) Console.WriteLine("Download 106 MB from Microsoft at " + Url);
         else Console.WriteLine("Verify the local Microsoft package " + args[0]);
         Console.Write("Type Y and press Enter to continue. ");

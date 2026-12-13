@@ -106,9 +106,67 @@ fn subscribe(name: &str, tx: mpsc::Sender<Vec<u8>>) -> Listener {
 #[cfg_attr(windows, ignore = "requires Windows MIDI Services and a WinMM input")]
 fn virtual_source_survives_serial_reconnect() {
     let name = format!("Bridge-{:08X}", std::process::id());
+    check_reconnect(&name, |_, _| {});
+}
+
+#[cfg(windows)]
+fn wait_for_input_removal(name: &str) {
+    // A blocked WinMM query must fail the test rather than hang the runner.
+    let (removed, result) = mpsc::channel();
+    let source = name.to_owned();
+    std::thread::spawn(move || {
+        let input = MidiInput::new("Bridge removal check").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            let ports = input.ports();
+            if ports.len() == input.port_count()
+                && ports
+                    .iter()
+                    .all(|port| input.port_name(port).is_ok_and(|n| !n.contains(&source)))
+            {
+                let _ = removed.send(());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    result
+        .recv_timeout(Duration::from_secs(6))
+        .unwrap_or_else(|error| panic!("could not verify removal of {name:?}: {error}"));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "creates and shuts down six Windows MIDI ports with a WinMM receiver"]
+fn windows_virtual_port_reopens_after_shutdown() {
+    let name = format!("BridgeCycle-{:08X}", std::process::id());
+    wait_for_input_removal(&name);
+    for receiver_first in [true, false] {
+        for cycle in 1..=3 {
+            eprintln!("{name} cycle {cycle}/3, receiver first = {receiver_first}");
+            check_reconnect(&name, |listener, rx| {
+                assert_eq!(
+                    rx.recv_timeout(Duration::from_millis(200)),
+                    Err(mpsc::RecvTimeoutError::Timeout),
+                    "unexpected MIDI after the 25 expected messages"
+                );
+                if receiver_first {
+                    drop(listener.take());
+                }
+            });
+            // The runtime has already closed the source and probed the service.
+            wait_for_input_removal(&name);
+        }
+    }
+}
+
+fn check_reconnect(
+    name: &str,
+    before_close: impl Fn(&mut Option<Listener>, &mpsc::Receiver<Vec<u8>>),
+) {
     let config = BridgeConfig {
         serial_selector: "simulated serial".into(),
-        midi_output_selector: MidiTarget::Virtual(name.clone()),
+        midi_output_selector: MidiTarget::Virtual(name.to_owned()),
         baud: 31_250,
         dtr: DtrMode::Assert,
         monitor: MonitorMode::Off,
@@ -152,7 +210,7 @@ fn virtual_source_survives_serial_reconnect() {
     let stats = run_bridge_reporting(&config, &AtomicBool::new(false), &mut backend, |event| {
         match event {
             BridgeEvent::Connected { .. } if listener.is_none() => {
-                listener = Some(subscribe(&name, tx.clone()));
+                listener = Some(subscribe(name, tx.clone()));
             }
             BridgeEvent::Retrying { error, .. } => {
                 assert!(listener.is_some(), "failed to open the source: {error:#}");
@@ -163,6 +221,9 @@ fn virtual_source_survives_serial_reconnect() {
                         .recv_timeout(Duration::from_secs(3))
                         .unwrap_or_else(|e| panic!("missing MIDI {message:02X?}: {e}"));
                     assert_eq!(bytes.as_slice(), message);
+                }
+                if expected.as_slice().is_empty() {
+                    before_close(&mut listener, &rx);
                 }
             }
             _ => {}

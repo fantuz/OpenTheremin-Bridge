@@ -10,18 +10,18 @@ and portable ZIP continue to use WinMM.
 
 Use x64 Windows 11 25H2 (build 26200) or newer with current Windows updates,
 the [Windows MIDI Service](https://microsoft.github.io/MIDI/kb/minimum-requirements/),
-the virtual MIDI transport and [full API mode](https://microsoft.github.io/MIDI/kb/how-to-change-api-mode/).
+the Windows MIDI loopback transport and [full API mode](https://microsoft.github.io/MIDI/kb/how-to-change-api-mode/).
 Full mode exposes the MIDI 1.0 input to WinMM apps. Bridge never switches API
 mode, installs a driver or restarts the service. Close other MIDI programs
 before testing device creation and removal on a new Windows build.
 
-**Known Windows issue.** Some systems can stop responding when a virtual
-device disconnects. A port can remain visible even after its host exits.
-Microsoft describes the [disconnect bug](https://github.com/microsoft/MIDI/issues/1047)
-and [phased fix](https://github.com/microsoft/MIDI/issues/1348#issuecomment-6963546344).
-A running service or a qualifying Windows build alone does not prove readiness.
-If Windows stops responding, stop testing. Save your work, close MIDI programs
-and restart Windows when convenient. Check Windows Update before testing again.
+**Why the transport changed.** On one Windows 11 PC, the original RC2
+virtual device delivered every message, then stalled Windows MIDI Service
+when closed in both receiver orders. Microsoft documents a
+[service lock during virtual device removal](https://github.com/microsoft/MIDI/blob/main/src/in-box/Inc/Feature_Servicing_MIDI2VirtualDeviceRemovalDeadlock.h#L11-L41).
+The current preview uses a separate [Windows loopback transport](https://microsoft.github.io/MIDI/sdk-reference/Transports/Loopback/MidiLoopbackManager/).
+It does not depend on the Windows virtual-device fix being active. Keep the
+entire build together so the new host is used.
 
 ## Use the portable Windows preview
 
@@ -92,10 +92,13 @@ an existing destination explicitly. Bridge never reroutes messages silently.
 
 ## Operation and failure handling
 
-- The [virtual device](https://microsoft.github.io/MIDI/kb/virtual-device-app/)
-  uses one output function block, group zero and MIDI 1.0 compatibility. A
-  fresh product ID avoids reusing a device that Windows is still removing.
-  The display name stays the same. WinMM port numbers can change.
+- Bridge creates one temporary Windows MIDI loopback pair. It sends to
+  side A, which is UMP-only. Windows presents side B to WinMM as both an
+  input and an output. Select only the **input** in the receiving app.
+  No separate loopMIDI installation or saved Windows configuration is needed.
+- Endpoint IDs are stable for each name. Every creation gets a fresh
+  association GUID. Bridge rejects a duplicate and removes only the pair
+  created by that instance. WinMM port numbers can still change.
 - The shared parser expands running status and separates interleaved real-time
   bytes before filtering. The Rust adapter encodes complete messages as MIDI
   1.0 UMP, System or SysEx7. The host acknowledges each packet after the
@@ -106,11 +109,15 @@ an existing destination explicitly. Bridge never reroutes messages silently.
   stops the native route without replaying messages or retrying a stuck
   service. Start again manually after checking Windows.
 - A private pipe ties the host to the forwarding worker. Stop or worker exit
-  closes the pipe. The host removes its discovery plugin, disconnects the
-  endpoint and closes the session. The parent bounds opening (4 seconds),
-  each acknowledgment (500 ms) and shutdown (5 seconds). A separate monitor
-  gives the host six seconds after the worker exits, including when blocked
-  during startup or sending. Windows owns final endpoint removal.
+  closes the pipe. The host disconnects, closes the session, removes its
+  pair by association and checks for both endpoint IDs to disappear.
+  The parent bounds opening (4 seconds), each acknowledgment (500 ms)
+  and shutdown (5 seconds). A startup timeout allows one second for
+  cleanup. A watchdog bounds host lifetime after worker exit.
+- Forcibly killing the native host itself can prevent cleanup. A temporary
+  pair then lasts until removed or Windows MIDI Service restarts. Bridge
+  leaves existing pairs alone. Avoid killing the helper. If a port stays
+  present, close MIDI applications and save work before restarting Windows.
 - After a normal close, Bridge checks the service with a fresh process.
   A timeout, host exit or failed cleanup is reported to the user. The GUI
   stays responsive during shutdown and requires **Refresh ports** before a
@@ -139,12 +146,18 @@ $artifacts = cargo test --locked --lib --all-features --no-run --message-format=
 if ($LASTEXITCODE -or @($artifacts).Count -ne 1) { throw 'Expected one library test binary' }
 Copy-Item $artifacts.executable target/win11-preview/test-win.exe
 ./target/win11-preview/test-win.exe --ignored --exact runtime::virtual_midi::virtual_source_survives_serial_reconnect --nocapture
+if ($LASTEXITCODE) { throw 'Loopback failed' }
+./target/win11-preview/test-win.exe --ignored --exact runtime::virtual_midi::windows_virtual_port_reopens_after_shutdown --nocapture
+if ($LASTEXITCODE) { throw 'Repeated close and reopen failed' }
 ```
 
 The receiver checks every byte of 23 forwarded messages plus note and sustain
 cleanup, including CC7, CC18, channel pressure, timing clock, running status
-and all 16 channels. Inspect the input list after the test and on a second
-start. Check normal exit, forced worker exit and hotplug separately.
+and all 16 channels. The second test cycles the same name six times.
+Three cycles disconnect the receiver first and three keep it open until
+the host exits. Each checks for extra messages, service responsiveness
+and disappearance of the WinMM input. Check worker exit and physical
+USB hotplug separately.
 
 Before promotion, verify MIDI-OX input and rekordbox Learn with a real
 controller, including reconnect and app restart. Compare identical controller

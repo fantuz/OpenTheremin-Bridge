@@ -39,8 +39,9 @@ signature and ships without Apple notarization.
 ## Desktop quick start
 
 **Windows 11 preview** — An optional [Windows MIDI Services build](docs/windows-midi-services.md)
-can create **OpenTheremin MIDI** directly. Check the Windows shutdown warning
-before testing. The instructions below apply to the stable downloads.
+creates **OpenTheremin MIDI** using a temporary Windows loopback pair.
+Choose it as an **input** in your receiving app. The instructions below
+apply to the stable downloads.
 
 1. Connect the Theremin and close any app that owns its serial port.
    On Windows, start loopMIDI and create a port such as `Theremin OUT`.

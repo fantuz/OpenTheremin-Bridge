@@ -109,10 +109,10 @@ impl Source {
             .args(args)
             .arg("--parent")
             .arg(std::process::id().to_string());
-        Self::spawn(&mut command, timeout)
+        Self::spawn(&mut command, timeout, args.first() == Some(&"--serve"))
     }
 
-    fn spawn(command: &mut Command, timeout: Duration) -> Result<(Self, String)> {
+    fn spawn(command: &mut Command, timeout: Duration, owns_port: bool) -> Result<(Self, String)> {
         let mut child = command
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
@@ -149,7 +149,14 @@ impl Source {
         let line = match status.recv_timeout(timeout) {
             Ok(line) => line,
             Err(error) => {
-                source.terminate();
+                // A slow --serve can already own a transient pair. Give it
+                // EOF and a bounded chance to remove the pair before killing
+                // it. A read-only probe has nothing to clean up.
+                if owns_port {
+                    let _ = source.close(Duration::from_secs(1));
+                } else {
+                    source.terminate();
+                }
                 match error {
                     mpsc::RecvTimeoutError::Timeout => bail!(
                         "Windows MIDI timed out. Check the service and Windows Update before retrying"
@@ -242,7 +249,7 @@ mod tests {
             "-Command",
             script,
         ]);
-        let (source, status) = Source::spawn(&mut child, timeout)?;
+        let (source, status) = Source::spawn(&mut child, timeout, true)?;
         ensure!(status == "READY", "unexpected response {status}");
         Ok(source)
     }
@@ -304,6 +311,26 @@ mod tests {
                     .contains("Closed")
             );
         }
+    }
+
+    #[test]
+    fn slow_startup_gets_eof_for_cleanup() {
+        let marker =
+            std::env::temp_dir().join(format!("otb-startup-eof-{}.txt", std::process::id()));
+        let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let mut child = Command::new(shell);
+        child
+            .env("OTB_TEST_MARKER", &marker)
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "if ([Console]::In.Read() -eq -1) { [IO.File]::WriteAllText($env:OTB_TEST_MARKER, 'eof') }"]);
+        let err = Source::spawn(&mut child, Duration::from_secs(2), true)
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("timed out"));
+        let observed = std::fs::read_to_string(&marker).unwrap();
+        std::fs::remove_file(marker).unwrap();
+        assert_eq!(observed, "eof");
     }
 
     #[test]
