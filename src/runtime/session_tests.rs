@@ -197,6 +197,57 @@ fn config() -> BridgeConfig {
 }
 
 #[test]
+fn stopping_between_cc_bytes_counts_the_partial_frame_without_forwarding_it() {
+    for (bytes, truncated) in [
+        (&[0xb1, 7, 64][..], 0),
+        (&[0xb1, 7, 64, 0xb1][..], 1),
+        (&[0xb1, 7, 64, 0xb1, 18][..], 1),
+    ] {
+        let mut backend = FakeBackend::new([Bytes(bytes), Stop]);
+        let stats = backend.run(&config()).unwrap();
+        assert_eq!(backend.script.output.borrow()[0], [vec![0xb1, 7, 64]]);
+        assert_eq!(stats.serial_bytes, bytes.len() as u64);
+        assert_eq!(stats.parsed_messages, 1);
+        assert_eq!(stats.forwarded_messages, 1);
+        assert_eq!(stats.parser.truncated_messages, truncated);
+        assert_eq!(stats.parser.invalid_bytes, 0);
+        assert_eq!(stats.output_errors, 0);
+    }
+}
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "linux",
+    all(windows, feature = "windows-midi-services")
+))]
+#[test]
+fn virtual_port_is_only_reported_connected_after_midi_and_serial_open() {
+    let mut backend = FakeBackend::new([MidiMissing, SerialBusy, Bytes(&[0xb1, 18, 42]), Stop]);
+    let script = Rc::clone(&backend.script);
+    let mut actions = Vec::new();
+    let stats =
+        run_bridge_reporting(
+            &virtual_config(),
+            &script.stop,
+            &mut backend,
+            |event| match event {
+                BridgeEvent::Retrying { .. } => actions.push("retry"),
+                BridgeEvent::Connected { serial, midi } => {
+                    assert_eq!(serial, "test serial");
+                    assert_eq!(midi, DEFAULT_VIRTUAL_PORT_NAME);
+                    assert!(matches!(script.steps.borrow().front(), Some(Bytes(_))));
+                    actions.push("connected");
+                }
+                _ => {}
+            },
+        )
+        .unwrap();
+    assert_eq!(actions, ["retry", "retry", "connected"]);
+    assert_eq!(stats.forwarded_messages, 1);
+    assert!(script.steps.borrow().is_empty());
+}
+
+#[test]
 fn controller_values_keep_all_sixteen_channels_including_running_status() {
     let mut backend = FakeBackend::new([
         Bytes(&[

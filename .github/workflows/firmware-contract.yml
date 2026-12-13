@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-15, ubuntu-24.04]
-        firmware: [v2.2.0]
+        firmware: [v2.3.0]
         include:
           - os: ubuntu-24.04
             firmware: main
@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: fantuznet/OpenTheremin_V4_with_MIDI
-          ref: ${{ matrix.firmware == 'main' && 'main' || '1ba3094b90e393261df7b6c403d3e5634273d61b' }}
+          ref: ${{ matrix.firmware == 'main' && 'main' || 'e92500a2bf09ef4db93c876e9aa614b59f3a5ca0' }}
           path: firmware
           persist-credentials: false
       - uses: actions/setup-node@v7

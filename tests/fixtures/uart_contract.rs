@@ -60,6 +60,26 @@ fn fresh_cc7_cc18_and_mute() {
 }
 
 #[test]
+fn audio_profile_forwards_both_controllers_and_mute_at_every_split() {
+    let audio = include_bytes!("audio.uart");
+    let (playing, mute) = audio.split_at(audio.len() - 9);
+    assert_eq!(mute, [0x91, 0, 0, 0xb1, 123, 0, 0xb1, 120, 0]);
+    assert!(
+        playing
+            .chunks(3)
+            .all(|frame| matches!(frame, [0xb1, 7 | 18, 0..=127]))
+    );
+    for cc in [7, 18] {
+        assert!(
+            playing
+                .chunks_exact(3)
+                .any(|frame| frame[1] == cc && frame[2] > 0)
+        );
+    }
+    check_splits(audio, audio, 28, ParserStats::default());
+}
+
+#[test]
 fn saved_channel_pressure_then_cc_and_active_note_panic() {
     assert!(SAVED.windows(5).any(|w| w == [0xd2, 0x3f, 0xb2, 16, 0x52]));
     assert!(SAVED.windows(3).any(|w| w == [0x92, 0x54, 0x4a]));

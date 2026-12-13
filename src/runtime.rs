@@ -208,6 +208,8 @@ pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStat
                 );
                 if matches!(config.midi_output_selector, MidiTarget::Virtual(_)) {
                     eprintln!("Select {midi:?} as the MIDI input in your receiving app.");
+                    #[cfg(all(windows, feature = "windows-midi-services"))]
+                    eprintln!("If that input was already open and stays silent, reopen it now.");
                 }
             }
             BridgeEvent::Retrying { error, delay } => eprintln!(

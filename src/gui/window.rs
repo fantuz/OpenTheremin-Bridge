@@ -374,7 +374,7 @@ impl BridgeWindow {
                     self.status.set_text("Connected");
                     if self.virtual_selected() {
                         self.detail.set_text(&format!(
-                            "Select {DEFAULT_VIRTUAL_PORT_NAME} as the MIDI input in your receiver."
+                            "Select {DEFAULT_VIRTUAL_PORT_NAME} as input.\r\nIf silent, reopen that input in your MIDI app."
                         ));
                     } else {
                         self.detail
@@ -583,7 +583,7 @@ impl BridgeWindow {
                     } else if self.serial.selection().is_none() {
                         "Choose your Theremin COM port."
                     } else {
-                        "Start Bridge, then select OpenTheremin MIDI as input."
+                        "Start Bridge and wait for Connected."
                     };
                     self.status.set_text("Windows MIDI ready");
                     self.detail.set_text(&format!("{status}\r\n{action}"));

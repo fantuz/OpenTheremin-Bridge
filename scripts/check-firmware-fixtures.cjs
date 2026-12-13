@@ -60,6 +60,9 @@ function checkFixtures(streams) {
 
 try {
   const fresh = capture('fresh', [], []);
+  const audio = capture('audio',
+    ['--build-property', 'compiler.cpp.extra_flags=-DOT_MUTE_AUDIO=0'],
+    ['--audio-enabled', '--audio-play']);
   const saved = capture('saved',
     ['--build-property', 'compiler.cpp.extra_flags=-DOT_MIDI_THREE_BYTE_ONLY=0'],
     ['--saved', '--variable-length']);
@@ -70,6 +73,7 @@ try {
   const running = fresh.filter((byte, i) => i === 0 || i % 3 !== 0 || byte !== fresh[i - 3]);
   checkFixtures([
     ['fresh.uart', fresh],
+    ['audio.uart', audio],
     ['saved.uart', saved],
     ['running.uart', running],
     ['startup.uart', Buffer.concat([Buffer.from([0x2a, 0xf1]), fresh])],
