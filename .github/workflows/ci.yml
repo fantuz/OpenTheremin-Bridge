@@ -139,24 +139,10 @@ jobs:
           $hostExe = Get-Item target/release/opentheremin-midi-host.exe
           $hash = (Get-FileHash $hostExe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($hostExe.Name)" | Set-Content "$($hostExe.FullName).sha256" -Encoding ascii
-      - name: Package and verify Windows MIDI preview
+      - name: Verify the Windows MIDI setup helper
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          PREVIEW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: >-
-          ./scripts/windows-midi-preview/package.ps1
-          -BinaryDir target/release -OutputDir dist/windows-preview -Commit $env:PREVIEW_COMMIT
-      - name: Upload portable Windows MIDI preview
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-midi-preview-${{ github.sha }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            dist/windows-preview/*.zip
-            dist/windows-preview/SHA256SUMS
+        run: ./scripts/windows-midi-preview/build.ps1 -OutputDir target/release
       - name: Upload Windows static-CRT candidate
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -174,6 +160,8 @@ jobs:
             target/release/opentheremin-bridge-gui.exe.sha256
             target/release/opentheremin-midi-host.exe
             target/release/opentheremin-midi-host.exe.sha256
+            target/release/Get-MIDI-Preview.exe
+            target/release/Get-MIDI-Preview.cs
             docs/windows-midi-services.md
             scripts/verify-windows-static-crt.ps1
             scripts/smoke-windows-release.ps1

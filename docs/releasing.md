@@ -42,7 +42,7 @@ messages sent to the selected destination.
 ### Windows x64
 
 The `x86_64-pc-windows-msvc` executables use the static MSVC runtime. CI checks
-both PE dependency tables for Redistributable imports and launches the extracted
+the CLI, GUI and native MIDI host dependency tables for Redistributable imports and launches the extracted
 executables on Windows Server 2025. Windows 11 with no Visual C++ Redistributable
 is the separate clean-host validation target.
 
@@ -50,8 +50,20 @@ Run the Setup EXE for a per-user install with an **OpenTheremin Bridge** Start
 menu entry. For portable use, extract the ZIP and open
 `opentheremin-bridge-gui.exe` directly.
 
-Connect the Theremin, confirm Windows assigns a COM port, and start an existing
-WinMM destination such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
+On a compatible Windows 11 25H2 or newer system, use the
+[Windows MIDI guide](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.4.0/docs/windows-midi-services.md)
+to check service availability and set up Microsoft's optional runtime if
+needed. Choose **Create virtual port — OpenTheremin MIDI** in Bridge,
+start forwarding, then select only its input in the receiving app.
+The setup helper runs only when you launch it. The optional Microsoft
+preview DLL requires the Visual C++ v14 x64 runtime.
+
+```powershell
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --virtual-midi
+```
+
+To use an existing port, connect the Theremin, confirm Windows assigns
+a COM port and start a WinMM destination such as [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html).
 If no COM port appears, check the cable and the USB serial driver for your
 adapter. Create a loopMIDI port such as `Theremin OUT`. Open
 `opentheremin-bridge-gui.exe`, choose your serial port and MIDI output, then
@@ -142,7 +154,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.3.0_amd64.deb
+sudo apt install ./opentheremin-bridge_0.4.0_amd64.deb
 ```
 
 The system must provide ALSA Sequencer access, normally through

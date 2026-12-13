@@ -10,6 +10,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $binaryPath = (Resolve-Path -LiteralPath $BinaryDir).Path
+$runtime = 'Windows.Devices.Midi2.dll', 'Windows.Devices.Midi2.pri'
+foreach ($name in $runtime) {
+    if (Test-Path -LiteralPath (Join-Path $binaryPath $name)) {
+        throw "Use a clean packaging directory without the Microsoft preview runtime ($name)."
+    }
+}
 $dist = (New-Item -ItemType Directory -Force -Path $OutputDir).FullName
 $setupBase = "opentheremin-bridge-v$Version-x86_64-pc-windows-msvc-setup"
 $setup = Join-Path $dist "$setupBase.exe"
@@ -41,7 +47,7 @@ if (!$SmokeTest) {
 }
 
 function Invoke-CheckedProcess {
-    param([string] $File, [string[]] $Arguments, [int] $TimeoutMs, [string] $Expected)
+    param([string] $File, [string[]] $Arguments, [int] $TimeoutMs, [string] $Expected, [switch] $PassThru)
     $start = [Diagnostics.ProcessStartInfo]::new($File)
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
@@ -68,6 +74,7 @@ function Invoke-CheckedProcess {
         if ($Expected -and $output.Trim() -cne $Expected) {
             throw "Unexpected output from ${File}: $output $errorText"
         }
+        if ($PassThru) { return $output }
     } finally {
         $process.Dispose()
     }
@@ -77,7 +84,19 @@ $token = [guid]::NewGuid().ToString('N')
 $installed = Join-Path ([IO.Path]::GetTempPath()) "OpenTheremin Bridge $token"
 $group = "OpenTheremin Bridge test $token"
 $startMenu = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
-$shortcut = Join-Path (Join-Path $startMenu $group) 'OpenTheremin Bridge.lnk'
+$shortcuts = @(
+    (Join-Path $startMenu $group 'OpenTheremin Bridge.lnk')
+    (Join-Path $startMenu $group 'OpenTheremin Bridge - Optional MIDI Runtime.lnk')
+)
+$payload = @{
+    'LICENSE' = Join-Path $projectDir 'LICENSE'
+    'Setup guide.md' = Join-Path $projectDir 'docs\releasing.md'
+    'windows-midi-services.md' = Join-Path $projectDir 'docs\windows-midi-services.md'
+}
+foreach ($name in 'opentheremin-bridge.exe', 'opentheremin-bridge-gui.exe', 'opentheremin-midi-host.exe',
+         'Get-MIDI-Preview.exe', 'Get-MIDI-Preview.cs') {
+    $payload[$name] = Join-Path $binaryPath $name
+}
 $installLog = "$installed-install.log"
 $uninstaller = Join-Path $installed 'unins000.exe'
 $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
@@ -98,18 +117,34 @@ foreach ($scope in 'CurrentUser', 'LocalMachine') {
 }
 try {
     Invoke-CheckedProcess -File $setup -Arguments ($silent + @('/SP-', "/DIR=$installed", "/GROUP=$group", "/LOG=$installLog")) -TimeoutMs 30000
-    foreach ($name in 'opentheremin-bridge.exe', 'opentheremin-bridge-gui.exe') {
-        $original = Get-FileHash -LiteralPath (Join-Path $binaryPath $name)
+    foreach ($name in $payload.Keys) {
+        $original = Get-FileHash -LiteralPath $payload[$name]
         $copy = Get-FileHash -LiteralPath (Join-Path $installed $name)
         if ($original.Hash -ne $copy.Hash) {
-            throw "Installed executable differs from the tested build: $name."
+            throw "Installed file differs from the tested build: $name."
         }
     }
-    if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) {
-        throw 'The current-user Start Menu shortcut is missing.'
+    foreach ($name in $runtime) {
+        if (Test-Path -LiteralPath (Join-Path $installed $name)) {
+            throw "Unexpected Microsoft preview runtime in installation: $name."
+        }
+    }
+    foreach ($shortcut in $shortcuts) {
+        if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+            throw "Missing current-user Start Menu shortcut: $shortcut."
+        }
     }
     $cli = Join-Path $installed 'opentheremin-bridge.exe'
     Invoke-CheckedProcess -File $cli -Arguments @('--version') -TimeoutMs 10000 -Expected "opentheremin-bridge $Version"
+    $list = Invoke-CheckedProcess -File $cli -Arguments @('list') -TimeoutMs 15000 -PassThru
+    if ($list -notmatch '(?m)^Virtual MIDI (un)?available: ' -or $list -match 'Cannot start the Windows MIDI host') {
+        throw "Installed Bridge did not reach its native MIDI host: $list"
+    }
+    $helper = Join-Path $installed 'Get-MIDI-Preview.exe'
+    $help = Invoke-CheckedProcess -File $helper -Arguments @('--help') -TimeoutMs 10000 -PassThru
+    if ($help -notmatch 'Get-MIDI-Preview\.exe .*--check') {
+        throw 'Installed optional runtime helper did not report its offline check.'
+    }
     $gui = Join-Path $installed 'opentheremin-bridge-gui.exe'
     Invoke-CheckedProcess -File $gui -Arguments @('--smoke-window') -TimeoutMs 15000 -Expected 'OpenTheremin Bridge GUI ready'
 } catch {
@@ -122,8 +157,14 @@ try {
         Invoke-CheckedProcess -File $uninstaller -Arguments $silent -TimeoutMs 30000
     }
 }
-if ((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $gui) -or
-    (Test-Path -LiteralPath $cli)) {
-    throw 'The test uninstall did not remove the executable and the current-user shortcut.'
+foreach ($name in $payload.Keys) {
+    if (Test-Path -LiteralPath (Join-Path $installed $name)) {
+        throw "Test uninstall left a packaged file: $name."
+    }
+}
+foreach ($shortcut in $shortcuts) {
+    if (Test-Path -LiteralPath $shortcut) {
+        throw "Test uninstall left a shortcut: $shortcut."
+    }
 }
 Write-Output "Installer install, window, and uninstall smoke passed: $setup"

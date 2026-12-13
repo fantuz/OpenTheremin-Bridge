@@ -19,14 +19,14 @@ for terminal use and troubleshooting.
 
 ## Downloads
 
-**v0.3.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
+**v0.4.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 
 | Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
-| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
-| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
-| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge_0.3.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/opentheremin-bridge-v0.3.0-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-pc-windows-msvc.zip) | [Windows MIDI Services](docs/windows-midi-services.md) or an existing WinMM output |
+| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge_0.4.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/opentheremin-bridge-v0.4.0-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
 
 Every package includes the GUI and CLI. The Bridge uses the operating system’s
 serial and MIDI services and runs without a separate Rust, Cargo, or Java
@@ -34,27 +34,27 @@ installation. The macOS deployment target is 14.0 and the Linux baseline is
 Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
 signature and ships without Apple notarization.
 
-[SHA256SUMS for v0.3.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.3.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
+[SHA256SUMS for v0.4.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.4.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
 
 ## Desktop quick start
 
-**Windows 11 preview** — An optional [Windows MIDI Services build](docs/windows-midi-services.md)
-creates **OpenTheremin MIDI** using a temporary Windows loopback pair.
-Choose it as an **input** in your receiving app. The instructions below
-apply to the stable downloads.
+**New in v0.4.0** — Bridge can create **OpenTheremin MIDI** on Windows 11
+x64 25H2 or newer with Windows MIDI Services in full mode. If Windows lacks
+the API files, see [Windows setup](docs/windows-midi-services.md#check-windows-midi).
+You can still use an existing [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html)
+port without the optional Microsoft API download.
 
-1. Connect the Theremin and close any app that owns its serial port.
-   On Windows, start loopMIDI and create a port such as `Theremin OUT`.
+1. Connect the Theremin and close any program using its serial port.
 2. Open **OpenTheremin Bridge** from the installed app menu, or run
    `opentheremin-bridge-gui` from the extracted archive (with `.exe` on Windows).
    Select your serial device. On macOS choose the `/dev/cu.` entry.
-3. On **macOS or Linux**, choose **Create virtual port — OpenTheremin MIDI**.
-   Bridge selects it automatically when a successful scan finds no destinations.
-   You can also choose an existing IAC bus or ALSA destination. On **Windows**,
-   select your loopMIDI port or another existing MIDI output.
-4. Select **Start bridge**. In the receiving app, select **OpenTheremin MIDI**
-   as its input, or use the existing port you selected. If the app scans only
-   at startup, open it after starting Bridge. The desktop app uses 31,250 baud.
+3. Choose **Create virtual port — OpenTheremin MIDI**. On Windows, wait
+   for **Windows MIDI ready**. You can also select an existing destination
+   such as a loopMIDI port, an IAC bus or an ALSA destination.
+4. Select **Start bridge**. In MIDI-OX, rekordbox or your other receiving
+   app, select **OpenTheremin MIDI** or the existing port as **input only**.
+   Leave the matching output unselected. If the app scans only at startup,
+   open it after starting Bridge. The desktop app uses 31,250 baud.
 
 The virtual port is available while Bridge is running. A USB reconnect keeps
 the same port and subscriptions. **Stop bridge** releases the port. You may
@@ -90,36 +90,33 @@ existing **destinations**.
 
 ## Windows command-line quick start
 
-1. Install and start loopMIDI, then create a port named `Theremin OUT`.
-2. Close Arduino Serial Monitor and the old Java converter. Only one program can
-   own the Theremin COM port.
-3. Connect the Theremin and identify its COM port:
+Connect the Theremin, close Arduino Serial Monitor and any other serial
+converter, then run this in PowerShell from the Bridge directory.
 
-   ```powershell
-   .\opentheremin-bridge.exe list
-   ```
+```powershell
+.\opentheremin-bridge.exe list
+```
 
-   `list` shows the names to pass to `--serial` and `--midi-out`. Skip it if
-   you already know both names. It reports the serial devices first. If the
-   MIDI backend takes more than three seconds, `list` reports the timeout and
-   exits successfully with the serial results. Use the next steps to check
-   whether MIDI data is actually flowing.
+Find the Theremin COM port and check the **Virtual MIDI** line. If available,
+start the native port with your own COM number in place of `COM11`.
 
-4. Start the one-way bridge:
+```powershell
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --virtual-midi --monitor decoded
+```
 
-   ```powershell
-   .\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "Theremin OUT" --monitor decoded
-   ```
+If the native port is unavailable, follow [Windows setup](docs/windows-midi-services.md)
+or select an existing WinMM destination. For example, create `Theremin OUT`
+in loopMIDI and run the following command instead.
 
-   `decoded` monitoring is for diagnosis. Once the route is proven, use
-   `--monitor off` (the default) for normal performance.
+```powershell
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "Theremin OUT" --monitor decoded
+```
 
-5. Select `Theremin OUT` as the input in MIDI-OX or rekordbox. Move a hand near
-   an antenna and confirm that only the data values change while the expected
-   status/controller bytes remain stable.
-
-The bridge forwards in one direction, from the serial input to the selected
-MIDI output.
+Choose the corresponding input in your receiving app. Move a hand near an
+antenna and compare the controller numbers and values with the decoded
+monitor. Omit `--monitor decoded` for normal use. Press Ctrl+C to stop.
+If MIDI discovery times out, `list` still reports serial devices and exits
+successfully. Check the MIDI status before starting.
 
 ## Firmware compatibility
 
@@ -140,13 +137,16 @@ B1 78 00    All Sound Off
 
 ## Verification
 
-- For **v0.3.0**, CI builds and smoke-tests packages on all four targets,
+- For **v0.4.0**, CI builds and smoke-tests packages on all four targets,
   tests the Linux DEB install and purge, and compares uploaded GitHub release
-  assets with the build checksums. [v0.3.0 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.3.0)
-- On **Windows**, live forwarding through loopMIDI to MIDI-OX passed in Decoded,
-  Hex, and Off on v0.2.0-rc.2. The final v0.2.0 installer passed installation,
-  GUI launch, and uninstall in Windows 11 Sandbox without the Visual C++
-  Redistributable. [RC2 live test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) · [v0.2.0 notes](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.0)
+  assets with the build checksums. [v0.4.0 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.4.0)
+- The [Windows 11 native port test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678093845)
+  used simulated serial input and an independent WinMM receiver. The local
+  and CI development builds passed 60 creation, reconnect and shutdown
+  cycles with 1,500 expected messages and no service restart. A physical
+  Theremin test with MIDI-OX and rekordbox remains open for this route.
+- Earlier [Windows loopMIDI tests](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258)
+  verified live forwarding in Decoded, Hex and Off with MIDI-OX.
 - On **macOS and Linux**, the native MIDI test uses a separate receiver and
   simulated serial input. [Live Theremin tests](https://github.com/fantuz/OpenTheremin-Bridge/issues/13)
   still require physical hardware.
@@ -176,9 +176,10 @@ opt-in and intentionally verbose, so leave it off for normal low-latency use.
   Check **Device is online**, add a bus if needed, and click **Apply**.
   In Bridge, select **Refresh ports** and choose the bus as output. Select
   the same bus as input in your receiving app. [Mac setup and diagnostics](docs/releasing.md#macos-apple-silicon-and-intel)
-- **No MIDI output on Windows**. Verify that the bridge owns the correct COM port, the baud
-  is 31,250, and the MIDI output name is the loopMIDI port that the receiver has
-  opened.
+- **No MIDI output on Windows**. Verify the COM port, 31,250 baud and
+  [Windows MIDI status](docs/windows-midi-services.md#check-windows-midi).
+  Start Bridge before scanning inputs in your receiving app. For an existing
+  destination, verify the receiving app listens to the same port.
 - **`F2`, `F6`, random Program Changes:** stop the bridge and verify the firmware
   and selected baud. Those messages are not normal output from the controller
   profile.
@@ -195,43 +196,48 @@ opt-in and intentionally verbose, so leave it off for normal low-latency use.
 - **MIDI is visible but rekordbox is silent:** first prove the same port in
   MIDI-OX, then configure rekordbox MIDI Learn. DAW configuration is downstream
   of this bridge.
-- **A packaged build reports `VCRUNTIME140.dll` or `MSVCP140.dll` missing:** the
-  official portable Windows x64 artifact was packaged incorrectly. Record its
-  SHA-256 and open an issue. A locally built dynamically linked executable can
-  instead use the latest Microsoft Visual C++ v14 Redistributable for x64.
+- **Missing `VCRUNTIME140.dll` or `MSVCP140.dll`**. The Bridge executables
+  use the static C runtime. The optional Microsoft preview DLL needs the
+  [Visual C++ v14 x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
+  If the base app itself fails on a clean extraction, report the package
+  name and SHA-256 in [an issue](https://github.com/fantuz/OpenTheremin-Bridge/issues).
 
 ## Build and verify
 
-Install a current stable Rust toolchain, then run:
+Install a current stable Rust toolchain. In x64 PowerShell, run
 
 ```powershell
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-targets --all-features
 cargo build --locked --release --all-features
+./scripts/build-windows-midi.ps1 -OutputDir target/release
 ./scripts/verify-windows-static-crt.ps1 -Binary target/release/opentheremin-bridge.exe
 ./scripts/verify-windows-static-crt.ps1 -Binary target/release/opentheremin-bridge-gui.exe
 ./scripts/smoke-windows-release.ps1 -Binary target/release/opentheremin-bridge.exe -ChecksumFile target/release/opentheremin-bridge.exe.sha256
 ```
 
 The executables are written to `target/release/`. CI repeats formatting,
-linting and tests and builds on Windows, macOS and Ubuntu. The last three
-commands are Windows-only. They reject Visual C++ Redistributable imports
-from both executables, exercise the CLI under a minimal `PATH`, and write its
-SHA-256 file. The release workflow also checks the executables extracted from
-each archive and uploads the packages for review. See
+linting and tests and builds on Windows, macOS and Ubuntu. The last four
+commands are Windows-only. They build the MIDI host, check the three native
+executables for Visual C++ Redistributable imports, exercise the CLI under a
+minimal `PATH` and write its SHA-256 file. See the
+[Windows build prerequisites](docs/windows-midi-services.md#build-from-source).
+The release workflow also checks the executables extracted from each
+archive and uploads the packages for review. See
 [testing](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md)
 for the hardware smoke procedure.
 
-`cargo build --locked --release --features gui` builds both executables for
-your host. The desktop executable is `target/release/opentheremin-bridge-gui`
+`cargo build --locked --release --features gui` builds the CLI and desktop
+app without the extra Windows MIDI host. The desktop executable is
+`target/release/opentheremin-bridge-gui`
 (with `.exe` on Windows).
 
 ## Design and roadmap
 
 - Parser, reconnect and latency design [Architecture](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/architecture.md)
 - Paired firmware profiles and release provenance [Firmware compatibility](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/firmware-compatibility.md)
-- [Windows 11 virtual MIDI preview and compatibility checks](docs/windows-midi-services.md)
+- [Windows 11 native MIDI setup and compatibility checks](docs/windows-midi-services.md)
 - Static CRT, dependency inspection and clean-machine tests [Windows packaging](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-packaging.md)
 - Contribution and review requirements [Contributing](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/CONTRIBUTING.md)
 

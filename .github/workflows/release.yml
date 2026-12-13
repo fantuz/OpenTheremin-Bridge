@@ -93,8 +93,15 @@ jobs:
 
       - name: Build release executables
         shell: bash
-        # Keep experimental Windows MIDI Services out of stable installers.
-        run: cargo build --locked --release --target "$TARGET" --features gui
+        run: cargo build --locked --release --target "$TARGET" --all-features
+
+      - name: Build the Windows MIDI host and optional runtime helper
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = "target/$env:TARGET/release"
+          ./scripts/build-windows-midi.ps1 -OutputDir $bin
+          ./scripts/windows-midi-preview/build.ps1 -OutputDir $bin
 
       - name: Verify Windows executable dependencies
         if: runner.os == 'Windows'
@@ -106,6 +113,10 @@ jobs:
           $gui = "target/$env:TARGET/release/$env:GUI_EXECUTABLE"
           ./scripts/verify-windows-static-crt.ps1 -Binary $gui 6>&1 |
             Tee-Object -FilePath dependencies.txt -Append
+          ./scripts/verify-windows-static-crt.ps1 -Binary "target/$env:TARGET/release/opentheremin-midi-host.exe" 6>&1 |
+            Tee-Object -FilePath dependencies.txt -Append
+          "Get-MIDI-Preview.exe uses Windows .NET Framework. Optional Microsoft API files are excluded." |
+            Add-Content dependencies.txt
 
       - name: Ad-hoc sign both macOS executables before packaging
         if: runner.os == 'macOS'

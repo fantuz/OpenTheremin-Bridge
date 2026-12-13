@@ -2,11 +2,16 @@
 
 ## Portability goal
 
-The Windows x64 release is a portable command-line tool, not an installer. A
-user should be able to extract it and run it on a supported Windows 11 system
-without Rust, Java, Visual Studio or a separately installed Microsoft Visual
-C++ Redistributable. The CH340 driver and a MIDI destination such as loopMIDI
-remain external system requirements.
+The Windows 11 x64 installer and portable ZIP include the GUI, CLI, native
+MIDI host and optional setup helper. The three native executables use
+the static MSVC runtime. Existing WinMM outputs work without installing
+the Microsoft preview API. Serial hardware still needs a working driver.
+
+The helper uses Windows .NET Framework. It runs only on request.
+The separate Microsoft preview DLL needs the Visual C++ v14 x64 runtime.
+Neither the installer nor the archive bundles that DLL or its PRI.
+See the [Windows MIDI guide](windows-midi-services.md) for service
+requirements, the optional download and the existing-port fallback.
 
 Windows 10 and Windows 11 contain the Universal C Runtime as an operating-system
 component. They do not guarantee the compiler-specific `VCRUNTIME140.dll` on a

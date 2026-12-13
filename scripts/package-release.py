@@ -113,6 +113,15 @@ def smoke_test(binary, gui, version):
                 print("The Linux runner has no usable MIDI sequencer. The CLI reported it.")
             else:
                 raise RuntimeError(f"Missing native MIDI listing:\n{stdout}\n{stderr}")
+        if sys.platform == "win32" and argument == "list":
+            if not re.search(r"^Virtual MIDI (?:un)?available: ", stdout, re.MULTILINE):
+                raise RuntimeError(f"Missing Windows MIDI feature: {stdout}")
+            if "Cannot start the Windows MIDI host" in stdout:
+                raise RuntimeError(f"Native MIDI helper did not start: {stdout}")
+            helper = binary.parent / "Get-MIDI-Preview.exe"
+            help_text, _ = run([str(helper), "--help"], cwd=binary.parent, env=env)
+            if "--check" not in help_text:
+                raise RuntimeError("Optional runtime helper failed its offline check")
         print(f"Extracted {argument} passed")
         if argument != "--help":
             print(stdout)
@@ -186,6 +195,19 @@ def main():
         f"{stem}/BUILD-INFO.txt": (build_info, 0o644),
         f"{stem}/DEPENDENCIES.txt": (dependencies, 0o644),
     }
+    if expected_platform == "win32":
+        for name in ("Windows.Devices.Midi2.dll", "Windows.Devices.Midi2.pri"):
+            if (args.binary.parent / name).exists():
+                parser.error(f"Use a clean release directory without {name}")
+        for name in ("opentheremin-midi-host.exe", "Get-MIDI-Preview.exe", "Get-MIDI-Preview.cs"):
+            data = (args.binary.parent / name).read_bytes()
+            if not data:
+                parser.error(f"Empty Windows component: {name}")
+            entries[f"{stem}/{name}"] = (data, 0o755 if name.endswith(".exe") else 0o644)
+            build_info += f"{name} SHA-256: {sha256(data)}\n".encode()
+        entries[f"{stem}/BUILD-INFO.txt"] = (build_info, 0o644)
+        guide = "docs/windows-midi-services.md"
+        entries[f"{stem}/{guide}"] = ((ROOT / guide).read_bytes(), 0o644)
     for name in ("LICENSE", "README.md", "docs/releasing.md"):
         entries[f"{stem}/{name}"] = ((ROOT / name).read_bytes(), 0o644)
 

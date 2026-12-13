@@ -20,11 +20,16 @@ SolidCompression=yes
 [Files]
 Source: "{#BinaryDir}\opentheremin-bridge-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinaryDir}\opentheremin-bridge.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\opentheremin-midi-host.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\Get-MIDI-Preview.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\Get-MIDI-Preview.cs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectDir}\LICENSE"; DestDir: "{app}"
 Source: "{#ProjectDir}\docs\releasing.md"; DestDir: "{app}"; DestName: "Setup guide.md"
+Source: "{#ProjectDir}\docs\windows-midi-services.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#ProductName}"; Filename: "{app}\opentheremin-bridge-gui.exe"; WorkingDir: "{app}"
+Name: "{group}\{#ProductName} - Optional MIDI Runtime"; Filename: "{app}\Get-MIDI-Preview.exe"; WorkingDir: "{app}"
 
 [Run]
 Filename: "{app}\opentheremin-bridge-gui.exe"; Description: "Open {#ProductName}"; Flags: nowait postinstall skipifsilent
