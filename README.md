@@ -180,9 +180,12 @@ in order. Both captured all 2,658 messages after reconnection.
 
 The first message reached WinMM about **1.94 seconds after Windows
 redetected the serial port**, including the 1.5-second startup grace.
-This measures USB recovery. The test used only the built-in route.
-[Issue #4](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944)
-remains open for rekordbox MIDI Learn and reconnect testing.
+This [USB recovery test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944)
+used only the built-in route.
+
+The maintainer also [confirmed successful rekordbox testing](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7680422577)
+on another PC. The test covered MIDI Learn for CC7 and CC18 and recovery
+after USB reconnection. Hand-to-effect latency in rekordbox was not measured.
 
 ### Windows MIDI latency and delivery
 

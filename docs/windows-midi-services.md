@@ -264,12 +264,15 @@ before drawing conclusions about hand-to-effect response.
 
 ## Test coverage
 
-| Route | Evidence | Still to verify |
+| Route | Evidence | Checks for your setup |
 | --- | --- | --- |
 | loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.4.0 build with your receiving app. |
-| Built-in Windows MIDI | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Confirm MIDI Learn and automatic USB recovery in rekordbox. |
+| Built-in Windows MIDI | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Check that both controls resume after reconnecting USB during playback. |
 
-In the physical test, the first message reached WinMM about 1.94 seconds
+The maintainer [reported successful rekordbox testing](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7680422577)
+on a second PC, covering MIDI Learn for CC7 and CC18 and USB reconnection.
+
+In the MIDI-OX test, the first message reached WinMM about 1.94 seconds
 after Windows redetected COM11, including the startup grace period. A
 separate stop and restart recreated the port and delivered both controls
 to WinMM. The [hardware report](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944)
@@ -299,7 +302,7 @@ settings, then verify rekordbox MIDI Learn. Disconnect and reconnect USB
 while Bridge runs, and check that events resume on the same port. Stop
 Bridge and check the expected port lifetime for your route. Restart Bridge
 and confirm delivery resumes. Record the Windows build, route, receiver
-and results in [issue #4](https://github.com/fantuz/OpenTheremin-Bridge/issues/4).
+and results when [reporting a problem](https://github.com/fantuz/OpenTheremin-Bridge/issues/new).
 
 For latency comparisons, replay the same controller stream at 31,250 baud
 through each route under the same load. Record sample counts, lost events,
