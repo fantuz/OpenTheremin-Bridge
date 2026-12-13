@@ -220,8 +220,29 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        let _ = terminate(&mut self.child);
+        // Window close can drop a running worker without polling Stop. Let
+        // the child release its notes before falling back to termination.
+        if self.discovering {
+            let _ = terminate(&mut self.child);
+            return;
+        }
+        if !self.stopping {
+            self.stop();
+        }
+        if let Some((deadline, _)) = self.deadline {
+            let _ = wait_for_shutdown(&mut self.child, deadline);
+        }
     }
+}
+
+fn wait_for_shutdown(child: &mut Child, deadline: Instant) -> io::Result<()> {
+    while Instant::now() < deadline {
+        if child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    terminate(child)
 }
 
 fn terminate(child: &mut Child) -> io::Result<()> {
@@ -389,6 +410,46 @@ pub(super) fn run_forwarding(serial: &str, midi: &str, monitor: MonitorMode) -> 
 mod tests {
     use super::*;
     use opentheremin_bridge::parser::MidiParser;
+
+    #[test]
+    fn shutdown_probe() {
+        if std::env::var_os("OPENTHEREMIN_TEST_STOP_PIPE").is_some() {
+            println!("ready for stop");
+            assert_eq!(io::stdin().read(&mut [0]).unwrap(), 0);
+            println!("cleanup complete");
+        }
+    }
+
+    #[test]
+    fn closing_window_waits_for_worker_cleanup() {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "worker::tests::shutdown_probe", "--nocapture"])
+            .env("OPENTHEREMIN_TEST_STOP_PIPE", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        // Exclude process startup from the worker shutdown deadline.
+        let mut line = String::new();
+        while !line.contains("ready for stop") {
+            assert!(output.read_line(&mut line).unwrap() > 0, "{line}");
+        }
+        let worker = Worker {
+            child,
+            events: channel().1,
+            monitor_lines: Arc::default(),
+            deadline: None,
+            serial: Vec::new(),
+            discovering: false,
+            stopping: false,
+            reported_error: false,
+        };
+        drop(worker);
+        let mut log = String::new();
+        output.read_to_string(&mut log).unwrap();
+        assert!(log.contains("cleanup complete"), "{log}");
+    }
 
     #[test]
     fn monitor_formats_raw_and_decoded_midi() {

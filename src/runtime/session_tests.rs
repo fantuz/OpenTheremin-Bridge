@@ -1,0 +1,351 @@
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use super::*;
+
+// One script spans multiple connections. Only serial reads advance the
+// simulated clock during a connection, so startup tests never race real time.
+enum Step {
+    MidiMissing,
+    SerialBusy,
+    Bytes(&'static [u8]),
+    Timeout,
+    Unplug,
+    FailSend,
+    Stop,
+}
+
+use Step::{Bytes, FailSend, MidiMissing, SerialBusy, Stop, Timeout, Unplug};
+
+struct Script {
+    steps: RefCell<VecDeque<Step>>,
+    now: Cell<Instant>,
+    stop: AtomicBool,
+    output: RefCell<Vec<Vec<Vec<u8>>>>,
+}
+
+struct FakeBackend {
+    script: Rc<Script>,
+    delays: Vec<Duration>,
+}
+
+impl FakeBackend {
+    fn new(steps: impl IntoIterator<Item = Step>) -> Self {
+        Self {
+            script: Rc::new(Script {
+                steps: RefCell::new(steps.into_iter().collect()),
+                now: Cell::new(Instant::now()),
+                stop: AtomicBool::new(false),
+                output: RefCell::default(),
+            }),
+            delays: Vec::new(),
+        }
+    }
+
+    fn run(&mut self, config: &BridgeConfig) -> Result<BridgeStats> {
+        let script = Rc::clone(&self.script);
+        let result = run_bridge_reporting(config, &script.stop, self, |_| {});
+        assert!(script.steps.borrow().is_empty(), "unused transport events");
+        assert_eq!(Rc::strong_count(&script), 2, "leaked a transport handle");
+        result
+    }
+}
+
+struct SerialInput(Rc<Script>);
+struct Output(Rc<Script>);
+
+impl Read for SerialInput {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let script = &self.0;
+        script.now.set(script.now.get() + Duration::from_millis(10));
+        match script
+            .steps
+            .borrow_mut()
+            .pop_front()
+            .expect("unexpected read")
+        {
+            Bytes(bytes) => {
+                buffer[..bytes.len()].copy_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            Timeout => Err(io::ErrorKind::TimedOut.into()),
+            Unplug => Err(io::ErrorKind::BrokenPipe.into()),
+            Stop => {
+                script.stop.store(true, Ordering::Relaxed);
+                Ok(0)
+            }
+            _ => panic!("expected a port or send operation before this read"),
+        }
+    }
+}
+
+impl MidiSink for Output {
+    fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        let mut steps = self.0.steps.borrow_mut();
+        if matches!(steps.front(), Some(FailSend)) {
+            steps.pop_front();
+            bail!("MIDI endpoint disappeared");
+        }
+        self.0
+            .output
+            .borrow_mut()
+            .last_mut()
+            .unwrap()
+            .push(bytes.to_vec());
+        Ok(())
+    }
+}
+
+impl Backend for FakeBackend {
+    type Serial = SerialInput;
+    type Midi = Output;
+
+    fn serial_name(&self, selector: &str) -> Result<String> {
+        Ok(selector.to_owned())
+    }
+
+    fn connect_midi(&mut self, selector: &str) -> Result<(Output, String)> {
+        let mut steps = self.script.steps.borrow_mut();
+        if matches!(steps.front(), Some(MidiMissing)) {
+            steps.pop_front();
+            bail!("MIDI endpoint unavailable");
+        }
+        self.script.output.borrow_mut().push(Vec::new());
+        Ok((Output(Rc::clone(&self.script)), selector.to_owned()))
+    }
+
+    fn open_serial(&mut self, config: &BridgeConfig, name: &str) -> Result<SerialInput> {
+        assert_eq!(name, config.serial_selector);
+        let mut steps = self.script.steps.borrow_mut();
+        if matches!(steps.front(), Some(SerialBusy)) {
+            steps.pop_front();
+            bail!("serial port busy");
+        }
+        Ok(SerialInput(Rc::clone(&self.script)))
+    }
+
+    fn now(&self) -> Instant {
+        self.script.now.get()
+    }
+
+    fn wait(&mut self, delay: Duration, stop: &AtomicBool) {
+        // Only the backend and test driver should still own the script.
+        assert_eq!(
+            Rc::strong_count(&self.script),
+            2,
+            "handle held during backoff"
+        );
+        self.delays.push(delay);
+        self.script.now.set(self.now() + delay);
+        if matches!(self.script.steps.borrow().front(), Some(Stop)) {
+            self.script.steps.borrow_mut().pop_front();
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+fn config() -> BridgeConfig {
+    BridgeConfig {
+        serial_selector: "test serial".into(),
+        midi_output_selector: "test output".into(),
+        baud: 31_250,
+        dtr: DtrMode::Assert,
+        monitor: MonitorMode::Off,
+        profile: MessageProfile::OpenTheremin,
+        read_timeout: Duration::from_millis(10),
+        startup_grace: Duration::ZERO,
+        stats_interval: Duration::ZERO,
+        reconnect: true,
+        max_sysex_len: 128,
+    }
+}
+
+#[test]
+fn firmware_stream_one_byte_per_read_reaches_the_sink_without_extra_panic() {
+    let capture = include_bytes!("../../tests/fixtures/saved.uart");
+    let mut backend = FakeBackend::new(capture.chunks(1).map(Bytes).chain([Stop]));
+    let stats = backend.run(&config()).unwrap();
+    let output = backend.script.output.borrow();
+    assert_eq!(output[0].concat(), capture);
+    assert_eq!(output[0].len(), 64);
+    assert_eq!(stats.forwarded_messages, 64);
+    assert_eq!(stats.forwarded_midi_bytes, 185);
+    assert_eq!(stats.output_errors, 0);
+}
+
+#[test]
+fn fragmented_input_and_timeouts_preserve_frames_and_release_only_active_keys() {
+    let mut backend = FakeBackend::new([
+        Bytes(&[0x91, 60]),
+        Timeout,
+        Bytes(&[70, 61, 80, 60, 0, 0xD1]),
+        Bytes(&[50, 0xB1, 7, 12, 0xF6]),
+        Stop,
+    ]);
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(
+        backend.script.output.borrow()[0],
+        [
+            vec![0x91, 60, 70],
+            vec![0x91, 61, 80],
+            vec![0x91, 60, 0],
+            vec![0xD1, 50],
+            vec![0xB1, 7, 12],
+            vec![0x81, 61, 0],
+        ]
+    );
+    assert_eq!(stats.parsed_messages, 6);
+    assert_eq!(stats.filtered_messages, 1);
+    assert_eq!(stats.forwarded_messages, 5);
+    assert_eq!(stats.forwarded_midi_bytes, 14);
+    assert_eq!(stats.parser.running_status_messages, 2);
+    assert_eq!(stats.output_errors, 0);
+}
+
+#[test]
+fn startup_counts_discarded_bytes_even_on_failure_and_restarts_on_reconnect() {
+    let mut backend = FakeBackend::new([
+        Bytes(&[0x2A, 0xF1]),
+        Unplug,
+        Timeout,
+        Bytes(&[0x91, 60, 70]),
+        Bytes(&[0xB1, 18, 45]),
+        Stop,
+    ]);
+    let stats = backend
+        .run(&BridgeConfig {
+            startup_grace: Duration::from_millis(20),
+            ..config()
+        })
+        .unwrap();
+    assert_eq!(stats.sessions, 2);
+    assert_eq!(stats.reconnects, 1);
+    assert_eq!(stats.startup_discarded_bytes, 5);
+    assert_eq!(stats.serial_bytes, 8);
+    assert_eq!(stats.parser.bytes_received, 3);
+    assert_eq!(backend.script.output.borrow()[1], [[0xB1, 18, 45]]);
+}
+
+#[test]
+fn stop_during_grace_skips_forwarding_and_retry() {
+    let mut backend = FakeBackend::new([Bytes(&[0xB1, 7, 80]), Stop]);
+    let stats = backend
+        .run(&BridgeConfig {
+            startup_grace: Duration::from_secs(1),
+            ..config()
+        })
+        .unwrap();
+    assert_eq!(stats.startup_discarded_bytes, 3);
+    assert_eq!(stats.parsed_messages, 0);
+    assert_eq!(stats.reconnects, 0);
+    assert_eq!(backend.script.output.borrow()[0], Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn retry_caps_at_five_seconds_and_resets_after_a_connection() {
+    let mut backend = FakeBackend::new([
+        MidiMissing,
+        SerialBusy,
+        SerialBusy,
+        MidiMissing,
+        MidiMissing,
+        SerialBusy,
+        MidiMissing,
+        Bytes(&[0xB1, 7, 34]),
+        Unplug,
+        Stop,
+    ]);
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(stats.sessions, 8);
+    assert_eq!(stats.reconnects, 8);
+    assert_eq!(
+        backend.delays,
+        [250, 500, 1000, 2000, 4000, 5000, 5000, 250].map(Duration::from_millis)
+    );
+    assert_eq!(stats.forwarded_messages, 1);
+}
+
+#[test]
+fn disconnect_releases_notes_on_old_sink_and_forgets_running_and_partial_status() {
+    let mut backend = FakeBackend::new([
+        Bytes(&[0x9F, 127, 64, 0xB1, 7, 34, 18]),
+        Unplug,
+        Bytes(&[45, 0xB1, 18, 46]),
+        Stop,
+    ]);
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(stats.parser.truncated_messages, 1);
+    assert_eq!(stats.parser.invalid_bytes, 1);
+    assert_eq!(stats.forwarded_messages, 3);
+    let output = backend.script.output.borrow();
+    assert_eq!(output[0], [[0x9F, 127, 64], [0xB1, 7, 34], [0x8F, 127, 0]]);
+    assert_eq!(output[1], [[0xB1, 18, 46]]);
+}
+
+#[test]
+fn output_loss_counts_send_and_cleanup_failures_without_replay() {
+    let mut backend = FakeBackend::new([
+        Bytes(&[0x91, 60, 70]),
+        Bytes(&[0x91, 61, 70, 0xB1, 7, 0]),
+        FailSend,
+        FailSend,
+        MidiMissing,
+        Bytes(&[0xB1, 18, 22]),
+        Stop,
+    ]);
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(stats.output_errors, 2);
+    assert_eq!(stats.reconnects, 2);
+    assert_eq!(stats.parsed_messages, 3);
+    assert_eq!(stats.forwarded_messages, 2);
+    assert_eq!(stats.forwarded_midi_bytes, 6);
+    let output = backend.script.output.borrow();
+    assert_eq!(output[0], [[0x91, 60, 70]]);
+    assert_eq!(output[1], [[0xB1, 18, 22]]);
+}
+
+#[test]
+fn once_returns_the_original_disconnect_even_if_cleanup_fails() {
+    let mut backend = FakeBackend::new([Bytes(&[0x91, 60, 70]), Unplug, FailSend]);
+    let error = backend
+        .run(&BridgeConfig {
+            reconnect: false,
+            ..config()
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("serial read failed"));
+    assert_eq!(backend.delays, Vec::<Duration>::new());
+}
+
+#[test]
+fn overlapping_note_ons_need_matching_releases() {
+    let mut backend = FakeBackend::new([Bytes(&[0x90, 60, 64, 60, 65, 0x80, 60, 0]), Stop]);
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(stats.forwarded_messages, 3);
+    assert_eq!(backend.script.output.borrow()[0][3..], [[0x80, 60, 0]]);
+}
+
+#[test]
+fn excessive_retriggers_fall_back_to_one_channel_scoped_all_notes_off() {
+    let steps = std::iter::repeat_with(|| Bytes(&[0x94, 72, 127])).take(300);
+    let mut backend = FakeBackend::new(steps.chain([Stop]));
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(stats.forwarded_messages, 300);
+    assert_eq!(backend.script.output.borrow()[0][300..], [[0xB4, 123, 0]]);
+}
+
+#[test]
+fn panic_note_off_and_sustain_release_are_scoped_to_their_channel() {
+    let mut backend = FakeBackend::new([
+        Bytes(&[0x90, 1, 90, 0x91, 2, 90, 0x92, 3, 90, 0x93, 4, 90]),
+        Bytes(&[0xB0, 120, 0, 0xB1, 123, 0, 0xB2, 64, 127, 0x82, 3, 64]),
+        Stop,
+    ]);
+    let stats = backend.run(&config()).unwrap();
+    assert_eq!(stats.forwarded_messages, 8);
+    assert_eq!(
+        backend.script.output.borrow()[0][8..],
+        [[0xB2, 64, 0], [0x83, 4, 0]]
+    );
+}

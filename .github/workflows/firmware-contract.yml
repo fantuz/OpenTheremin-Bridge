@@ -1,0 +1,53 @@
+name: Firmware UART contract
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Detect firmware-only changes even when the Bridge is between releases.
+  schedule:
+    - cron: '23 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare simulated UART (${{ matrix.os }}, ${{ matrix.firmware }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+        firmware: [v2.2.0]
+        include:
+          - os: ubuntu-24.04
+            firmware: main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out firmware for verification only
+        uses: actions/checkout@v7
+        with:
+          repository: fantuznet/OpenTheremin_V4_with_MIDI
+          ref: ${{ matrix.firmware == 'main' && 'main' || '1ba3094b90e393261df7b6c403d3e5634273d61b' }}
+          path: firmware
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20.19.0'
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: '1.5.1'
+      - name: Install simulator and Uno core
+        shell: bash
+        run: |
+          git -C firmware rev-parse HEAD
+          npm --prefix firmware/tests ci --ignore-scripts
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr@1.8.8
+      - name: Compare emitted UART bytes and SHA-256 checksums
+        run: node scripts/check-firmware-fixtures.cjs firmware

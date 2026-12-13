@@ -1,9 +1,8 @@
 # Verification and testing
 
-Passing automated tests proves parsing and the pure byte-to-message pipeline. It does
-not prove antenna calibration, CH340 driver behaviour, physical DIN wiring,
-loopMIDI configuration or rekordbox mapping. Those boundaries are tested
-separately.
+Automated tests exercise parsing, forwarding, reconnects and shutdown. Use
+the hardware procedure below to check antenna calibration, CH340 drivers,
+physical DIN wiring, loopMIDI configuration and rekordbox mapping.
 
 ## Automated suite
 
@@ -35,8 +34,19 @@ healthy-host check is still needed to verify native MIDI enumeration.
 Core pipeline tests feed synthetic serial chunks into the real parser and a
 capturing MIDI-send closure. They assert byte-for-byte output, strict-profile
 filtering, output-error accounting and no replay of partial input after a
-stream reset. OS handle opening, timed reads and reconnect scheduling still
-require hardware tests or a future injectable transport layer.
+stream reset.
+
+Session tests drive the production reconnect loop with scripted serial reads,
+MIDI sends and a simulated clock. They check startup drain accounting across
+failures, timeouts, interrupted messages, retry backoff from 250 ms to five
+seconds, endpoint loss, active-note cleanup and handle lifetimes. A separate
+GUI worker test closes the parent pipe and verifies that the child finishes
+cleanup before exit.
+
+The [UART fixtures](../tests/fixtures/README.md) cover fresh and saved firmware
+profiles, running status and malformed startup input. Rust tests try every
+two-chunk split and compare exact messages and counters. A full session also
+replays the saved firmware trace one byte at a time.
 
 Run locally:
 
@@ -60,6 +70,13 @@ building. Formatting and Clippy are required with warnings treated as errors.
 An additional job checks the declared Rust 1.85 minimum. The release build is
 compiled on every platform even though CI artifacts are not yet presented as
 signed releases.
+
+The [firmware contract workflow](../.github/workflows/firmware-contract.yml)
+also rebuilds the paired Uno firmware and compares simulated UART bytes and
+SHA-256 hashes on Windows, macOS and Linux. An additional Ubuntu job runs
+the same comparison against the firmware's current `main`. The workflow
+runs on pull requests, pushes to `main`, manual dispatch, and weekly to
+detect changes made only in the firmware repository.
 
 On `x86_64-pc-windows-msvc`, [`.cargo/config.toml`](../.cargo/config.toml)
 enables Rust's `crt-static` target feature. The Windows CI job then runs:
