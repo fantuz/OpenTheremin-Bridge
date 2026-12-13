@@ -15,15 +15,17 @@ native MIDI output. The desktop app lets you select ports, start and stop
 forwarding, and watch message counts. The CLI offers the same forwarding engine
 for terminal use and troubleshooting.
 
+[Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.2.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
+
 ## Downloads
 
-**v0.2.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
+**v0.2.1** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 
 | Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
-| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-aarch64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
-| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge_0.2.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/opentheremin-bridge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz) | ALSA Sequencer |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-x86_64-pc-windows-msvc.zip) | WinMM, for example [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) |
+| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-aarch64-apple-darwin.tar.gz) | CoreMIDI, for example an IAC bus |
+| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge_0.2.1_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/opentheremin-bridge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz) | ALSA Sequencer |
 
 Every package includes the GUI and CLI. The Bridge uses the operating system’s
 serial and MIDI services and runs without a separate Rust, Cargo, or Java
@@ -31,7 +33,7 @@ installation. The macOS deployment target is 14.0 and the Linux baseline is
 Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
 signature and ships without Apple notarization.
 
-[SHA256SUMS for v0.2.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.0/SHA256SUMS) · [Install and verify](docs/releasing.md) · [Tagged package checks](https://github.com/fantuz/OpenTheremin-Bridge/actions/runs/49001775205)
+[SHA256SUMS for v0.2.1](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.2.1/SHA256SUMS) · [Install and verify](docs/releasing.md)
 
 ## Desktop quick start
 
@@ -86,7 +88,7 @@ MIDI output.
 
 ## Firmware compatibility
 
-Use the [OpenTheremin V4 controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI).
+Use the [OpenTheremin V4 controller firmware v2.2.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0).
 The desktop app expects **31,250 baud, 8 data bits, no parity, and 1 stop bit**.
 The default muted controller build supports three-byte MIDI compatibility.
 The firmware and Bridge must use the same baud rate. [Controller firmware verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/11) · [Firmware and Bridge compatibility](docs/firmware-compatibility.md)
@@ -103,6 +105,9 @@ B1 78 00    All Sound Off
 
 ## Verification
 
+- For **v0.2.1**, CI builds and smoke-tests packages on all three platforms,
+  tests the Linux DEB install and purge, and compares uploaded GitHub release
+  assets with the build checksums. [v0.2.1 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.1)
 - On **Windows**, live forwarding through loopMIDI to MIDI-OX passed in Decoded,
   Hex, and Off on v0.2.0-rc.2. The final v0.2.0 installer passed installation,
   GUI launch, and uninstall in Windows 11 Sandbox without the Visual C++

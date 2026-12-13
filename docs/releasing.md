@@ -99,7 +99,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.2.0_amd64.deb
+sudo apt install ./opentheremin-bridge_0.2.1_amd64.deb
 ```
 
 Open a receiving ALSA Sequencer app or MIDI destination before starting the
@@ -134,8 +134,9 @@ separately, use `aconnect -o` from the optional `alsa-utils` package.
    SHA-256 digests with the tested packages and manifest. Review the draft
    before publication.
 3. Record clean-host launch evidence and a real 31,250-baud serial-to-MIDI
-   run for each platform and archive hash before describing that build as
-   stable. List any unverified platform or OS version in the release notes.
+   run for each platform and archive hash before claiming live forwarding
+   was verified on that build. State which release was tested, and list
+   the remaining platform and OS checks in the release notes.
    See the [hardware test](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/testing.md)
    and [clean-Windows procedure](https://github.com/fantuz/OpenTheremin-Bridge/blob/main/docs/windows-packaging.md).
 

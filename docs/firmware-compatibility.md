@@ -6,16 +6,15 @@ the ATmega328P UART. The CH340 presents the same transmit signal as a Windows
 COM port, and this bridge parses and forwards it to a selected MIDI output.
 There is no configuration handshake, shared source dependency or submodule.
 
-The paired firmware project is
-[`fantuznet/OpenTheremin_V4_with_MIDI`](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI),
-with its current controller candidate in
-[PR #1](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/1).
-The bridge candidate is tracked in
-[PR #5](https://github.com/fantuz/OpenTheremin-Bridge/pull/5).
+The current pair is the [Arduino controller firmware v2.2.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.2.0)
+and [OpenTheremin Bridge v0.2.1](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.2.1).
+The [firmware project](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI)
+provides the Arduino sketch, HEX, checksum and flash instructions. The Bridge
+release provides the desktop and command-line apps for Windows, macOS and Linux.
 
-## First paired profile
+## Paired profile
 
-The conservative first release pair uses:
+The controller profile uses these settings.
 
 ```text
 firmware: OT_MIDI_BAUD=31250
@@ -26,14 +25,10 @@ bridge:   --baud 31250
           1500 ms startup grace
 ```
 
-The matching firmware source payload at `abbb59e` and bridge code at `1c983ad`
-are the first candidate code points for the live result. A release manifest
-must still identify the exact firmware HEX actually flashed and its SHA-256; a
-source match alone does not prove which binary was on the board.
-
-The Windows CH340 -> COM -> bridge -> loopMIDI path has produced stable
-three-byte controller messages with no parser or MIDI-output errors. This is a
-core transport validation, not completion of the full hardware checklist.
+Live forwarding from the CH340 through loopMIDI into MIDI-OX passed on
+Windows with Bridge v0.2.0-rc.2. The firmware release records the board-tested
+HEX and its checksum. macOS and Linux live forwarding, physical DIN output,
+and firmware TX timing have separate hardware checks to complete.
 
 ## Profile matrix
 
@@ -64,10 +59,8 @@ bridge parser change.
 
 ## Release contract
 
-The projects remain independently buildable and versioned. Proposed names for
-the first paired candidates are firmware `v2.2.0-rc.1` and bridge
-`v0.1.0-rc.1`; each release note should name the exact peer tag and commit
-rather than depending on "latest".
+The projects are independently buildable and versioned. Record the exact
+peer tag and commit for any specific release pairing or hardware test.
 
 Record at least:
 
