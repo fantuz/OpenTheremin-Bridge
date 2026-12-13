@@ -241,25 +241,30 @@ B1 78 00    All Sound Off
 
 ### Live Theremin on Windows
 
-**USB reconnection passed on Windows 11 with Bridge v0.4.0.** A physical
-OpenTheremin V4 sent channel 2 CC7 (volume loop) and CC18 (pitch rod) at
-31,250 baud through the built-in **OpenTheremin MIDI** port. MIDI-OX
-received both controls before and after one USB unplug and replug.
-It resumed without reselecting the input or restarting Bridge.
+**Bridge v0.5.0 resumed automatically after a USB unplug on Windows 11.**
+A physical OpenTheremin V4 sent channel 2 CC7 (volume loop) and CC18
+(pitch rod) on COM11 at 31,250 baud. Two WinMM receivers stayed subscribed
+to the built-in **OpenTheremin MIDI** port. Each received every complete
+message in the Bridge log, in order.
 
-Bridge forwarded 40,670 complete messages during the main run with no
-parser or output errors. The two receivers started later. All 3,302
-MIDI-OX events and 28,582 independent WinMM events matched the Bridge log
-in order. Both captured all 2,658 messages after reconnection.
+| One USB interruption | CC7 | CC18 | Messages per receiver |
+| --- | ---: | ---: | ---: |
+| Before unplugging | 38,758 | 2,269 | 41,027 |
+| After reconnecting | 3,144 | 550 | 3,694 |
+| **Total** | **41,902** | **2,819** | **44,721** |
 
-The first message reached WinMM about **1.94 seconds after Windows
-redetected the serial port**, including the 1.5-second startup grace.
-This [USB recovery test](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944)
-used only the built-in route.
+After Windows listed COM11 again, Bridge reopened it in **3.08 s** and
+both receivers saw the first CC in **4.70 s** total. That includes the
+1.5 s startup grace. Neither Bridge nor Windows MIDI Service needed a
+restart. The [test setup and timing](docs/windows-midi-services.md#live-usb-recovery-in-v050)
+explain the retry delay and one partial frame discarded at Stop.
 
-The maintainer also [confirmed successful rekordbox testing](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7680422577)
-on another PC. The test covered MIDI Learn for CC7 and CC18 and recovery
-after USB reconnection. Hand-to-effect latency in rekordbox was not measured.
+**Earlier tests with v0.4.0** covered [MIDI-OX and a second receiver](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944).
+Both matched all 2,658 messages after reconnection. That run took about
+1.94 s from port return to first CC. The wait depends on when the device
+returns during a retry interval, so two single runs cannot establish a
+version difference. The maintainer also [confirmed rekordbox MIDI Learn and USB recovery](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7680422577)
+on another PC. Hand-to-effect latency was outside these tests.
 
 ### Windows MIDI latency and delivery
 

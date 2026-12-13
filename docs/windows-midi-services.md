@@ -290,7 +290,49 @@ check the baud rate and the raw serial stream.
 | Route | Evidence | Checks for your setup |
 | --- | --- | --- |
 | loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.5.0 build with your receiving app. |
-| Built-in Windows MIDI | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Check that both controls resume after reconnecting USB during playback. |
+| Built-in Windows MIDI | [Bridge v0.5.0 on a physical V4](#live-usb-recovery-in-v050) delivered both controls to two WinMM receivers before and after unplugging USB. | Leave your input selected and check both controls again after USB returns. |
+| Earlier MIDI-OX test | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Check that both controls resume after reconnecting USB during playback. |
+
+### Live USB recovery in v0.5.0
+
+On 14 December 2026, the [Windows x64 portable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.0)
+ran on Windows 11 with the optional Windows MIDI API files. The published
+CLI and its MIDI host forwarded a physical V4 on COM11 at 31,250 baud
+with DTR asserted. Two WinMM input handles in one test process stayed
+open on **OpenTheremin MIDI** during one physical USB unplug and replug.
+No one reselected the input or restarted Bridge or Windows MIDI Service.
+
+Both receivers matched the [44,721 complete messages](../README.md#live-theremin-on-windows)
+in the decoded log byte for byte, including repeated values. Each received
+3,144 CC7 and 550 CC18 messages on channel 2 after reconnection.
+The comparison starts at the decoder. It cannot count data sent while
+USB was absent.
+
+| Milestone | Time relative to Windows reporting COM11 back |
+| --- | ---: |
+| Windows first reported COM11 missing | −34.719 s |
+| Bridge started its last five-second retry wait | −1.937 s |
+| Windows reported COM11 present | 0 s |
+| Next retry due | +3.063 s |
+| Bridge logged a successful open | +3.078 s |
+| Both receivers saw new CC7 and CC18 events | +4.703 s |
+
+The test used a shared host clock and polled for COM11 about every 50 ms.
+A listed port may still be opening in the driver. Eleven retry notices
+belong to this one interruption. The retry schedule explains about
+3.06 s of the wait. Another 1.625 s elapsed between opening and the first
+received CC, including the default 1.5 s reset grace. Leave that grace
+enabled so boot bytes can drain. This timing measures USB recovery only.
+
+Bridge counted zero invalid bytes and zero output errors. It discarded
+four startup bytes across both connections. The final statistics showed
+one truncated frame at Stop, up from zero in the last running sample.
+Neither receiver saw a partial message. The CLI exited successfully and
+the temporary port disappeared. This run covered the built-in Windows
+route only. It did not exercise a clean Windows installation, loopMIDI,
+MIDI-OX, rekordbox, audio or the DIN connector.
+
+### Earlier Windows tests
 
 The maintainer [reported successful rekordbox testing](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7680422577)
 on a second PC, covering MIDI Learn for CC7 and CC18 and USB reconnection.

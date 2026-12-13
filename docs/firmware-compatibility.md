@@ -29,6 +29,11 @@ The Audio + MIDI image changes `OT_MUTE_AUDIO` to `0`. Sound comes from
 the board’s Audio jack. USB serial still carries MIDI. Switching images
 preserves valid v2 settings. No change in the Bridge parser is needed.
 
+With [Bridge v0.5.0 on Windows 11](windows-midi-services.md#live-usb-recovery-in-v050),
+two receivers each matched 44,721 channel 2 CC7 and CC18 messages from
+a physical V4 at 31,250 baud. Both controls resumed automatically after
+a USB disconnect. This test used the built-in MIDI port.
+
 In a one-minute Windows 11 test of the Audio + MIDI release image and
 Bridge v0.4.0, two WinMM receivers each matched all 7,358 complete events
 on the native virtual port (6,733 CC7 and 625 CC18, channel 2).
