@@ -15,12 +15,26 @@ use crate::ports::{resolve_serial, select_name, serial_ports};
 mod notes;
 use notes::ActiveNotes;
 
+#[cfg(any(test, all(windows, feature = "windows-midi-services")))]
+mod ump;
+#[cfg(all(windows, feature = "windows-midi-services"))]
+mod windows_midi;
+#[cfg(all(windows, feature = "windows-midi-services"))]
+pub use windows_midi::windows_virtual_status;
+
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
 #[path = "../tests/fixtures/uart_contract.rs"]
 mod uart_contract;
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(
+    test,
+    any(
+        target_os = "macos",
+        target_os = "linux",
+        all(windows, feature = "windows-midi-services")
+    )
+))]
 mod virtual_midi;
 
 const MIDI_CLIENT_NAME: &str = "OpenTheremin Bridge";
@@ -271,6 +285,14 @@ enum PortMatch {
 
 trait MidiSink {
     fn send(&mut self, bytes: &[u8]) -> Result<()>;
+
+    fn check_health(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 impl MidiSink for MidiOutputConnection {
@@ -296,7 +318,10 @@ struct NativeBackend(PortMatch);
 
 impl Backend for NativeBackend {
     type Serial = Box<dyn serialport::SerialPort>;
+    #[cfg(not(all(windows, feature = "windows-midi-services")))]
     type Midi = MidiOutputConnection;
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    type Midi = windows_midi::Output;
 
     fn serial_name(&self, selector: &str) -> Result<String> {
         match self.0 {
@@ -313,6 +338,9 @@ impl Backend for NativeBackend {
     }
 
     fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Self::Midi, String)> {
+        #[cfg(all(windows, feature = "windows-midi-services"))]
+        return windows_midi::Output::connect(target, self.0);
+        #[cfg(not(all(windows, feature = "windows-midi-services")))]
         match target {
             MidiTarget::Existing(selector) => connect_midi_output(selector, self.0),
             MidiTarget::Virtual(name) => Ok((create_virtual_output(name)?, name.clone())),
@@ -330,6 +358,30 @@ impl Backend for NativeBackend {
     fn wait(&mut self, delay: Duration, stop: &AtomicBool) {
         sleep_interruptibly(delay, stop);
     }
+}
+
+fn terminal_midi_error(error: &anyhow::Error) -> bool {
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    return error.is::<windows_midi::HostFailure>();
+    #[cfg(not(all(windows, feature = "windows-midi-services")))]
+    {
+        let _ = error;
+        false
+    }
+}
+
+// Finalize even if the serial connection or a cleanup send failed. Preserve
+// both diagnostics and never retry after a failed shutdown.
+fn finish_output<M: MidiSink>(output: &mut Option<(M, String)>, result: Result<()>) -> Result<()> {
+    if let Some((mut midi, _)) = output.take() {
+        if let Err(close) = midi.finish() {
+            return match result {
+                Ok(()) => Err(close),
+                Err(primary) => Err(primary.context(format!("MIDI shutdown failed. {close:#}"))),
+            };
+        }
+    }
+    result
 }
 
 fn run_bridge_reporting(
@@ -358,39 +410,44 @@ fn run_bridge_reporting(
             backend,
             &mut report,
         );
+        let Err(error) = result else { break };
+        if !config.reconnect || stop.load(Ordering::Relaxed) || terminal_midi_error(&error) {
+            return finish_output(&mut output, Err(error)).map(|()| stats);
+        }
         // Keep subscribers attached across USB-only interruptions. External
         // destinations and failed sources must be reopened on the next attempt.
         if matches!(config.midi_output_selector, MidiTarget::Existing(_))
             || stats.output_errors != errors_before
         {
-            output = None;
-        }
-        match result {
-            Ok(()) => break,
-            Err(error) if config.reconnect && !stop.load(Ordering::Relaxed) => {
-                if connected {
-                    reconnect_delay = INITIAL_RECONNECT_DELAY;
-                }
-                stats.reconnects = stats.reconnects.saturating_add(1);
-                report(BridgeEvent::Retrying {
-                    error: &error,
-                    delay: reconnect_delay,
-                });
-                backend.wait(reconnect_delay, stop);
-                reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
+            if let Err(close) = finish_output(&mut output, Ok(())) {
+                return Err(error.context(format!("MIDI shutdown failed. {close:#}")));
             }
-            Err(error) => return Err(error),
         }
+        if connected {
+            reconnect_delay = INITIAL_RECONNECT_DELAY;
+        }
+        stats.reconnects = stats.reconnects.saturating_add(1);
+        report(BridgeEvent::Retrying {
+            error: &error,
+            delay: reconnect_delay,
+        });
+        backend.wait(reconnect_delay, stop);
+        reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
     }
 
+    finish_output(&mut output, Ok(()))?;
     Ok(stats)
 }
 
 fn validate_config(config: &BridgeConfig) -> Result<()> {
     if let MidiTarget::Virtual(name) = &config.midi_output_selector {
-        if !cfg!(any(target_os = "macos", target_os = "linux")) {
+        if !cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            all(windows, feature = "windows-midi-services")
+        )) {
             bail!(
-                "Virtual MIDI sources require macOS or Linux. Select an existing MIDI output instead."
+                "Virtual MIDI is unavailable in this build. Select an existing output or use a Windows MIDI Services build."
             );
         }
         // Keep names within ALSA's 64-byte buffer, including the terminator.
@@ -398,6 +455,10 @@ fn validate_config(config: &BridgeConfig) -> Result<()> {
             bail!(
                 "Use a nonblank virtual MIDI port name of up to 63 bytes without control characters"
             );
+        }
+        #[cfg(all(windows, feature = "windows-midi-services"))]
+        if name.encode_utf16().count() > 31 || name.contains('\\') {
+            bail!("Use a Windows MIDI name of up to 31 UTF-16 units without backslashes");
         }
     }
     if config.baud == 0 {
@@ -421,6 +482,9 @@ fn run_session<B: Backend>(
     backend: &mut B,
     report: &mut impl FnMut(BridgeEvent<'_>),
 ) -> Result<()> {
+    if let Some((midi, _)) = output {
+        midi.check_health()?;
+    }
     let serial_name = backend
         .serial_name(&config.serial_selector)
         .with_context(|| format!("could not select serial port {:?}", config.serial_selector))?;
@@ -435,19 +499,14 @@ fn run_session<B: Backend>(
         serial: &serial_name,
         midi: midi_name,
     });
-    if !config.startup_grace.is_zero() {
-        eprintln!(
-            "waiting {:.2}s for the controller startup/reset grace period",
-            config.startup_grace.as_secs_f64()
-        );
-        let before = stats.startup_discarded_bytes;
-        drain_startup_bytes(&mut serial, config.startup_grace, stop, stats, backend)
-            .with_context(|| format!("serial read failed during startup grace on {serial_name}"))?;
-        let discarded = stats.startup_discarded_bytes - before;
-        if discarded != 0 {
-            eprintln!("discarded {discarded} startup byte(s) from {serial_name}");
-        }
-    }
+    start_serial(
+        &mut serial,
+        &serial_name,
+        config.startup_grace,
+        stop,
+        stats,
+        backend,
+    )?;
 
     let mut parser = MidiParser::new(config.max_sysex_len);
     let mut active = ActiveNotes::default();
@@ -461,7 +520,11 @@ fn run_session<B: Backend>(
         }
 
         match serial.read(&mut buffer) {
-            Ok(0) => {}
+            Ok(0) => {
+                if let Err(error) = midi.check_health() {
+                    break Err(error);
+                }
+            }
             Ok(count) => {
                 stats.serial_bytes = stats
                     .serial_bytes
@@ -499,7 +562,11 @@ fn run_session<B: Backend>(
                     break 'read_loop Err(error);
                 }
             }
-            Err(error) if error.kind() == io::ErrorKind::TimedOut => {}
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                if let Err(error) = midi.check_health() {
+                    break Err(error);
+                }
+            }
             Err(error) => {
                 break Err(error).with_context(|| format!("serial read failed on {serial_name}"));
             }
@@ -515,8 +582,32 @@ fn run_session<B: Backend>(
 
     parser.reset_stream();
     stats.absorb_parser(parser.stats());
-    active.release(midi, stats);
-    session_result
+    active.finish(midi, stats, session_result)
+}
+
+fn start_serial(
+    serial: &mut impl Read,
+    name: &str,
+    grace: Duration,
+    stop: &AtomicBool,
+    stats: &mut BridgeStats,
+    backend: &impl Backend,
+) -> Result<()> {
+    if grace.is_zero() {
+        return Ok(());
+    }
+    eprintln!(
+        "waiting {:.2}s for the controller startup/reset grace period",
+        grace.as_secs_f64()
+    );
+    let before = stats.startup_discarded_bytes;
+    drain_startup_bytes(serial, grace, stop, stats, backend)
+        .with_context(|| format!("serial read failed during startup grace on {name}"))?;
+    let discarded = stats.startup_discarded_bytes - before;
+    if discarded != 0 {
+        eprintln!("discarded {discarded} startup byte(s) from {name}");
+    }
+    Ok(())
 }
 
 fn open_serial(
@@ -549,7 +640,11 @@ fn create_virtual_output(name: &str) -> Result<MidiOutputConnection> {
         .map_err(|error| anyhow!("could not create virtual MIDI source {name:?}: {error}"))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "linux",
+    all(windows, feature = "windows-midi-services")
+)))]
 fn create_virtual_output(_name: &str) -> Result<MidiOutputConnection> {
     bail!("This platform requires an existing MIDI destination")
 }

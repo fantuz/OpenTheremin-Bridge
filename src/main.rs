@@ -24,7 +24,7 @@ const MIDI_DISCOVERY_COMMAND: &str = "list-midi-outputs";
 #[derive(Debug, Parser)]
 #[command(
     name = "opentheremin-bridge",
-    version,
+    version = opentheremin_bridge::BUILD_VERSION,
     about = "Bridge OpenTheremin USB serial MIDI to a native MIDI output"
 )]
 struct Cli {
@@ -60,7 +60,7 @@ struct RunArgs {
     #[arg(long, default_value = "Theremin OUT")]
     midi_out: String,
 
-    /// Create a source on macOS or Linux. Select it as input in your receiving app.
+    /// Create a source on macOS, Linux or a Windows MIDI Services build.
     #[arg(long, value_name = "NAME", num_args = 0..=1,
           default_missing_value = DEFAULT_VIRTUAL_PORT_NAME, conflicts_with = "midi_out")]
     virtual_midi: Option<String>,
@@ -150,6 +150,11 @@ fn list_ports() -> Result<()> {
 
     if let Err(error) = probe_midi_outputs() {
         println!("MIDI outputs unavailable: {error:#}");
+    }
+    #[cfg(all(windows, feature = "windows-midi-services"))]
+    match opentheremin_bridge::runtime::windows_virtual_status() {
+        Ok(status) => println!("Virtual MIDI available: {status}"),
+        Err(error) => println!("Virtual MIDI unavailable: {error:#}"),
     }
     Ok(())
 }

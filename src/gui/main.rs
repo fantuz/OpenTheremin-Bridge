@@ -18,7 +18,11 @@ fn midi_target(
     if command == worker::RUN_COMMAND {
         return Some(MidiTarget::Existing(name.into()));
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "linux",
+        all(windows, feature = "windows-midi-services")
+    ))]
     if command == worker::RUN_VIRTUAL_COMMAND {
         return Some(MidiTarget::Virtual(name.into()));
     }
@@ -45,7 +49,10 @@ fn main() -> std::process::ExitCode {
             return ExitCode::SUCCESS;
         }
         Some(flag) if flag == OsStr::new("--version") && args.len() == 1 => {
-            println!("opentheremin-bridge-gui {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "opentheremin-bridge-gui {}",
+                opentheremin_bridge::BUILD_VERSION
+            );
             return ExitCode::SUCCESS;
         }
         Some(flag) if flag == OsStr::new("--smoke-window") && args.len() == 1 => {
@@ -94,12 +101,16 @@ mod tests {
             midi_target(worker::RUN_COMMAND.as_ref(), name),
             Some(MidiTarget::Existing(name.into()))
         );
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(
+            target_os = "macos",
+            target_os = "linux",
+            all(windows, feature = "windows-midi-services")
+        ))]
         assert_eq!(
             midi_target(worker::RUN_VIRTUAL_COMMAND.as_ref(), name),
             Some(MidiTarget::Virtual(name.into()))
         );
-        #[cfg(windows)]
+        #[cfg(all(windows, not(feature = "windows-midi-services")))]
         assert_eq!(
             midi_target("--internal-forward-virtual".as_ref(), name),
             None

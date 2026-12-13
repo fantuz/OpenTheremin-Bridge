@@ -1,0 +1,75 @@
+OpenTheremin Bridge | Windows MIDI 0.4.0 RC3 | Windows 11 x64
+===============================================================
+
+Test build only. Bridge creates and removes a temporary Windows MIDI
+loopback pair. Keep all files from this build together. Save work first.
+Avoid using this build in a live set. Keep stable v0.3.0 and loopMIDI.
+
+1. Extract this whole ZIP to a new folder you can write to. Keep the
+   executables together. No setup.exe installation or login is required.
+2. Use an up-to-date Windows 11 x64 25H2 or later with Windows MIDI
+   Services in full mode. Close other MIDI apps for the first test.
+3. Run opentheremin-bridge-gui.exe. Select your Theremin COM port and
+   "Create virtual port - OpenTheremin MIDI" in the output list.
+   The selection shows "system" or "app-local preview" when ready.
+   If the Windows.Devices.Midi2 runtime is missing, close Bridge and use
+   the optional Get-MIDI-Preview.exe described below, then reopen Bridge.
+4. Select Start bridge. The GUI uses 31,250 baud. In MIDI-OX or rekordbox,
+   select OpenTheremin MIDI as INPUT. Start the receiver after the bridge
+   if it only discovers ports at startup. Windows also lists a matching
+   output. Leave that output unselected and disable any return route.
+5. Try CC7 and CC18. Stop Bridge normally so it can remove its pair.
+   If a port remains, the host reports a timeout, or other
+   apps lose MIDI, stop testing. Save work, close MIDI apps, and restart
+   Windows when convenient. Install Windows updates before trying again.
+   This RC never restarts MIDI services or changes Windows MIDI settings.
+
+Optional Microsoft preview API
+-------------------------------
+Use Get-MIDI-Preview.exe only if your system lacks Windows.Devices.Midi2.
+The included C# source shows exactly what it does. It runs on the Windows
+.NET Framework and needs no development tools. Confirm with Y to fetch
+Microsoft's 106 MB Preview 15 package from GitHub. It verifies SHA-256 and
+places only Windows.Devices.Midi2.dll and Windows.Devices.Midi2.pri in
+this folder. No Microsoft API binaries are included in the Bridge archive.
+The Microsoft DLL needs the Visual C++ v14 x64 runtime. If missing, see
+https://aka.ms/vc14/vc_redist.x64.exe
+
+If the test PC is offline, download the file below on another PC and drag
+the .nupkg file onto Get-MIDI-Preview.exe after extracting this ZIP.
+https://github.com/microsoft/MIDI/releases/download/inbox-preview-15/Windows.Devices.Midi2.0.99.107-preview.15.nupkg
+Expected package SHA-256
+267a321f3d07ab4c6702684c674cf001f4198a91cc73d5d061dd03f160ff5c3f
+
+To stop using this app-local preview, close Bridge and remove the extracted
+folder. No uninstaller is needed. The stable Windows installer uses WinMM.
+
+Optional PowerShell commands in the extracted directory
+-------------------------------------------------------
+.\Get-MIDI-Preview.exe --check
+.\opentheremin-bridge.exe list
+.\opentheremin-bridge.exe run --serial auto --baud 31250 --virtual-midi --monitor decoded
+
+The helper's --check verifies files only and does not download anything.
+Bridge list checks service health and runtime availability without creating
+a device. Neither check proves that Windows can close a port reliably.
+Use a specific COM port in place of auto if you have multiple controllers.
+After a failed stop, use Refresh ports only once the service is responsive.
+
+Build and test scope
+--------------------
+The GUI and CLI identify this preview as 0.4.0-rc.3. The host, GUI and CLI
+are statically linked to the Microsoft C runtime. Get-MIDI-Preview.exe is
+built from the included source for Windows .NET Framework. All are unsigned.
+
+RC3 uses a temporary loopback pair instead of the RC2 virtual device.
+Bridge checks for removal and service health on close. Killing the native
+host can leave a pair behind until the service restarts. After an error,
+use Refresh ports once the service is responsive.
+CI simulates host failures. Real controller and MIDI app tests on Windows
+11 are still needed for this candidate.
+
+https://github.com/fantuz/OpenTheremin-Bridge/pull/22
+https://github.com/fantuz/OpenTheremin-Bridge/issues/4
+https://microsoft.github.io/MIDI/sdk-reference/Transports/Loopback/MidiLoopbackManager/
+https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.3.0

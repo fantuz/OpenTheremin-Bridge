@@ -93,7 +93,8 @@ jobs:
 
       - name: Build release executables
         shell: bash
-        run: cargo build --locked --release --target "$TARGET" --all-features
+        # Keep experimental Windows MIDI Services out of stable installers.
+        run: cargo build --locked --release --target "$TARGET" --features gui
 
       - name: Verify Windows executable dependencies
         if: runner.os == 'Windows'

@@ -143,10 +143,12 @@ tail latency measured on real hardware.
 | Windows baseline | WinMM through `midir` | User supplies loopMIDI endpoint |
 | macOS | CoreMIDI | Bridge source or existing destination such as IAC |
 | Linux | ALSA Sequencer | Bridge source or existing destination |
-| Windows 11 roadmap | Windows MIDI Services | Optional app-owned virtual endpoint |
+| Windows 11 experimental | Windows MIDI Services | Explicit app-owned virtual source with WinMM input |
 
-A future Windows MIDI Services backend can implement the same sink interface.
-The baseline must keep working with systems and applications that use WinMM.
+The [Windows MIDI Services build](windows-midi-services.md) implements the
+same sink interface. Its optional host owns the Windows session, accepts one
+UMP packet at a time and acknowledges each send. Existing WinMM destinations
+continue to use `midir` directly.
 
 ## Robustness and security
 
