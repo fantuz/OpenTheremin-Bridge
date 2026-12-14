@@ -1,6 +1,6 @@
 # Windows MIDI setup for OpenTheremin Bridge
 
-**If your loopMIDI setup already works, you can keep it.** Bridge v0.5.0
+**If your loopMIDI setup already works, you can keep it.** Bridge v0.5.1
 supports two ways to get the same Theremin messages into a Windows app.
 Use one route per Theremin. Both the installer and ZIP include the native
 MIDI host. Neither route needs the Java serial converter.
@@ -121,7 +121,7 @@ a virtual port.
 
 The optional Microsoft API is separate from Bridge. The base application
 and existing WinMM destinations work without this download. Use the
-[Windows ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-pc-windows-msvc.zip)
+[Windows ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-x86_64-pc-windows-msvc.zip)
 in a writable folder if you need a portable copy with the setup helper.
 
 1. Close Bridge. In the same directory as the host, run
@@ -289,9 +289,63 @@ check the baud rate and the raw serial stream.
 
 | Route | Evidence | Checks for your setup |
 | --- | --- | --- |
-| loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.5.0 build with your receiving app. |
-| Built-in Windows MIDI | [Bridge v0.5.0 on a physical V4](#live-usb-recovery-in-v050) delivered both controls to two WinMM receivers before and after unplugging USB. | Leave your input selected and check both controls again after USB returns. |
+| loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.5.1 build with your receiving app. |
+| Built-in Windows MIDI | [PR #26 and v0.5.0](#usb-recovery-comparison) delivered both controls to two WinMM receivers through four physical USB interruptions. | Leave your input selected and check both controls again after USB returns. |
 | Earlier MIDI-OX test | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Check that both controls resume after reconnecting USB during playback. |
+
+### USB recovery comparison
+
+On 14 December 2026 we tested a physical OpenTheremin V4 on Windows 11
+with the [PR #26 Windows package](https://github.com/fantuz/OpenTheremin-Bridge/actions/runs/49181784108)
+first, then the [v0.5.0 portable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.0).
+The candidate used [commit `cef88e5`](https://github.com/fantuz/OpenTheremin-Bridge/commit/cef88e5f26c780b8f9ec3d928065c5d183400ac3)
+before the v0.5.1 version change. Both CLIs reported 0.5.0.
+The test verified the package checksums and used each package's own MIDI
+host with the same optional Windows MIDI API files.
+
+Both runs used the same USB socket, COM11 at 31,250 baud, DTR asserted,
+the default 1.5 s startup grace and decoded monitoring. Two WinMM input
+handles in one test process stayed subscribed to **OpenTheremin MIDI**
+throughout each run. Only the switch between builds required closing
+Bridge. Windows MIDI Service kept the same process ID throughout.
+
+| Build | USB gap | Stable return to open | Stable return to first CC | First sighting to first CC |
+| --- | ---: | ---: | ---: | ---: |
+| PR #26, trial 1 | 21.687 s | 0.203 s | 1.828 s | 1.828 s |
+| PR #26, trial 2 | 7.890 s | 0.407 s | 2.032 s | 2.469 s |
+| v0.5.0, trial 1 | 5.813 s | 1.969 s | 3.594 s | 3.594 s |
+| v0.5.0, trial 2 | 25.515 s | 2.297 s | 3.922 s | 4.484 s |
+
+The monitor polled COM11 about every 20 ms and timestamped Bridge output
+and both receivers on one host clock. Windows briefly listed the port and
+dropped it again during both second trials. The early listings lasted
+62 ms and 109 ms respectively. The USB gap runs from disappearance to
+the final return before open. The last column includes those brief listings.
+
+From stable return to the first CC, the mean fell from **3.758 s to
+1.930 s** (48.6% shorter in these four trials). In both candidate trials
+the port opened before the next scheduled retry, by about 0.91 s and
+4.47 s. All four opens took another 1.625 s to deliver the first CC7
+and CC18, including the usual controller reset time. The [extra inventory
+checks](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/docs/architecture.md#windows-usb-recovery) leave that grace period intact.
+
+| Build | CC7 per receiver | CC18 per receiver | Complete messages per receiver |
+| --- | ---: | ---: | ---: |
+| PR #26 | 26,815 | 12,208 | 39,023 |
+| v0.5.0 | 9,886 | 3,232 | 13,118 |
+
+Both receivers matched every complete decoded message in order. Antenna
+sweeps confirmed both channel 2 controls after startup. Each build logged
+zero invalid bytes and zero output errors. Each counted one partial frame
+at Stop, up from zero in the last running sample. Neither receiver got a
+partial message. Both temporary ports disappeared on clean shutdown.
+
+The two builds had different run lengths, unplug durations and hand
+movements. The message counts cannot establish throughput. Recovery time
+depends on the driver and when the device returns during a retry wait.
+This comparison covered one PC and two interruptions per build. It used
+the PR build before final packaging. It excluded playing latency, data
+emitted while USB was absent, loopMIDI, MIDI-OX, rekordbox and DIN.
 
 ### Live USB recovery in v0.5.0
 
@@ -302,7 +356,7 @@ with DTR asserted. Two WinMM input handles in one test process stayed
 open on **OpenTheremin MIDI** during one physical USB unplug and replug.
 No one reselected the input or restarted Bridge or Windows MIDI Service.
 
-Both receivers matched the [44,721 complete messages](../README.md#live-theremin-on-windows)
+Both receivers matched the 44,721 complete messages
 in the decoded log byte for byte, including repeated values. Each received
 3,144 CC7 and 550 CC18 messages on channel 2 after reconnection.
 The comparison starts at the decoder. It cannot count data sent while

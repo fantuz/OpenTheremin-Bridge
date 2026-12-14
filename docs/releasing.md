@@ -13,11 +13,17 @@ app is ad-hoc signed and is not notarized. The OS may show a prompt for a
 downloaded package.
 Use the repository's official release and check its checksum before running it.
 
+## Upgrading to v0.5.1
+
+The Windows USB recovery change works in both the desktop app and CLI
+and adds no new runtime dependencies. Select your numbered COM port to
+use it. Keep the existing firmware, baud rate and MIDI mappings.
+[Read the Windows test results](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/docs/windows-midi-services.md#usb-recovery-comparison).
+
 ## Phone companion
 
-Bridge v0.5.0 includes a self-contained instrument in the native packages.
-The desktop serial and MIDI backends, Visual C++ runtime policy and native dependencies
-are unchanged. A browser is required only to use this optional instrument.
+Bridge includes a self-contained instrument in the native packages.
+Only this optional instrument requires a browser.
 
 - Portable ZIP and tar.gz archives include `companion/phone-theremin.html`.
 - Windows setup and Debian add an **OpenTheremin Bridge - Phone Theremin**
@@ -180,7 +186,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.5.0_amd64.deb
+sudo apt install ./opentheremin-bridge_0.5.1_amd64.deb
 ```
 
 The system must provide ALSA Sequencer access, normally through

@@ -7,7 +7,7 @@ COM port, and this bridge parses and forwards it to a selected MIDI output.
 There is no configuration handshake, shared source dependency or submodule.
 
 The current pair is the [Arduino controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0)
-and [OpenTheremin Bridge v0.5.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.0).
+and [OpenTheremin Bridge v0.5.1](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.1).
 The [firmware project](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI)
 provides the Arduino sketch, HEX, checksum and flash instructions. The Bridge
 release provides the desktop and command-line apps for Windows, macOS and Linux.
@@ -28,6 +28,10 @@ bridge:   --baud 31250
 The Audio + MIDI image changes `OT_MUTE_AUDIO` to `0`. Sound comes from
 the board’s Audio jack. USB serial still carries MIDI. Switching images
 preserves valid v2 settings. No change in the Bridge parser is needed.
+
+The [Windows USB recovery comparison](windows-midi-services.md#usb-recovery-comparison)
+tested the change included in v0.5.1 on a physical V4. Keep the same
+firmware, 31,250 baud and startup settings when updating Bridge.
 
 With [Bridge v0.5.0 on Windows 11](windows-midi-services.md#live-usb-recovery-in-v050),
 two receivers each matched 44,721 channel 2 CC7 and CC18 messages from

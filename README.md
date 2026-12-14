@@ -21,14 +21,14 @@ for terminal use and troubleshooting.
 
 ## Downloads
 
-**v0.5.0** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
+**v0.5.1** · [Latest stable release](https://github.com/fantuz/OpenTheremin-Bridge/releases/latest) · [Release history](https://github.com/fantuz/OpenTheremin-Bridge/releases)
 
 | Platform | Installer | Portable archive | MIDI destination |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-pc-windows-msvc.zip) | [loopMIDI or built-in Windows MIDI](#choose-a-windows-midi-route) |
-| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
-| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
-| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge_0.5.0_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/opentheremin-bridge-v0.5.0-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
+| Windows 11 x64 | [Setup EXE](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-x86_64-pc-windows-msvc-setup.exe) | [ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-x86_64-pc-windows-msvc.zip) | [loopMIDI or built-in Windows MIDI](#choose-a-windows-midi-route) |
+| macOS Apple Silicon | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-aarch64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-aarch64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| macOS Intel | [DMG](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-x86_64-apple-darwin.dmg) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-x86_64-apple-darwin.tar.gz) | Built-in virtual port or CoreMIDI destination |
+| Linux x86-64 | [DEB](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge_0.5.1_amd64.deb) | [tar.gz](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-x86_64-unknown-linux-gnu.tar.gz) | Built-in virtual port or ALSA destination |
 
 Every package includes the GUI, CLI and optional phone companion. The Bridge uses the operating system’s
 serial and MIDI services and runs without a separate Rust, Cargo, or Java
@@ -36,7 +36,7 @@ installation. The macOS deployment target is 14.0 and the Linux baseline is
 Ubuntu 22.04. The Windows packages are unsigned. The macOS app has an ad-hoc
 signature and ships without Apple notarization.
 
-[SHA256SUMS for v0.5.0](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.0/SHA256SUMS) · [Install and verify](docs/releasing.md)
+[SHA256SUMS for v0.5.1](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/SHA256SUMS) · [Install and verify](docs/releasing.md)
 
 ## Phone theremin
 
@@ -54,7 +54,7 @@ to release USB before returning to the desktop app. For optional Web MIDI,
 choose **Enable MIDI** and an existing destination. Only enable the output
 you intend to control. [V4 firmware and setup](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI#installation)
 
-Bridge v0.5.0 includes a [single-file companion](companion/phone-theremin.html).
+Bridge includes a [single-file companion](companion/phone-theremin.html).
 Open that HTML file or use the [installed shortcut](docs/releasing.md#phone-companion).
 The CLI command `opentheremin-bridge companion` writes a fresh copy in
 the current folder. You can supply a different output filename. It refuses to
@@ -79,9 +79,17 @@ stream, camera or microphone. See [testing and limitations](docs/testing.md#phon
 
 ## Choose a Windows MIDI route
 
+**Faster USB recovery in v0.5.1.** Select your numbered port in the GUI
+or pass its full name, for example `--serial COM11`. If it disappears
+after opening, Bridge checks for its return about every 500 ms during
+longer retry waits for up to one minute. When the port returns, Bridge confirms
+the name before opening it. `COM11` can no longer match `COM110`.
+The default `auto` selector keeps the usual retry schedule.
+[How reconnection works](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/docs/architecture.md#windows-usb-recovery)
+
 **For a new setup on a supported Windows 11 PC, try the built-in port first.**
-It saves you an extra app. In our [live USB test](#live-theremin-on-windows),
-MIDI-OX resumed receiving both controls automatically after reconnection.
+It saves you an extra app. Both controls resumed automatically in our
+[live USB tests](#live-theremin-on-windows).
 The built-in port also had lower median latency in a separate
 [simulated routing test](#windows-midi-latency-and-delivery).
 
@@ -205,8 +213,8 @@ tracks independent routes and reconnection within one process.
 Use the [OpenTheremin V4 controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0).
 The desktop app expects **31,250 baud, 8 data bits, no parity, and 1 stop bit**.
 Choose **MIDI only** for a silent controller or **Audio + MIDI** for the V4’s onboard synthesizer.
-Both v2.3.0 downloads use the same three-byte MIDI profile. Bridge v0.5.0 and v0.4.0 both
-work with either image at 31,250 baud. Audio stays on the V4’s jack.
+Both v2.3.0 downloads use the same three-byte MIDI profile. Bridge v0.5.1 works
+with either image at 31,250 baud. Audio stays on the V4’s jack.
 [Audio setup and verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/14)
 The firmware and Bridge must use the same baud rate. [Controller firmware verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/11) · [Firmware and Bridge compatibility](docs/firmware-compatibility.md)
 
@@ -222,10 +230,10 @@ B1 78 00    All Sound Off
 
 ## Verification
 
-- For **v0.5.0**, CI tests the browser companion and MIDI forwarding, builds
+- For **v0.5.1**, CI tests the browser companion and MIDI forwarding, builds
   packages for all four targets and checks the bundled HTML against the CLI
   export. The release workflow verifies uploaded packages against the build
-  checksums. [v0.5.0 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.0)
+  checksums. [v0.5.1 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.1)
 - The [firmware comparison](.github/workflows/firmware-contract.yml) tests
   v2.3.0 MIDI-only and Audio + MIDI captures on Windows, macOS and Linux.
   The hardware results below identify the versions actually tested.
@@ -241,23 +249,28 @@ B1 78 00    All Sound Off
 
 ### Live Theremin on Windows
 
-**Bridge v0.5.0 resumed automatically after a USB unplug on Windows 11.**
-A physical OpenTheremin V4 sent channel 2 CC7 (volume loop) and CC18
-(pitch rod) on COM11 at 31,250 baud. Two WinMM receivers stayed subscribed
-to the built-in **OpenTheremin MIDI** port. Each received every complete
-message in the Bridge log, in order.
+**Both controls returned automatically after all four USB interruptions.**
+On one Windows 11 PC, the [PR #26 build](https://github.com/fantuz/OpenTheremin-Bridge/pull/26)
+averaged **1.93 s** from COM11's stable return to the first MIDI message.
+The published v0.5.0 build averaged **3.76 s**.
 
-| One USB interruption | CC7 | CC18 | Messages per receiver |
+| Build tested on a physical V4 | First recovery | Second recovery | Complete messages per receiver |
 | --- | ---: | ---: | ---: |
-| Before unplugging | 38,758 | 2,269 | 41,027 |
-| After reconnecting | 3,144 | 550 | 3,694 |
-| **Total** | **41,902** | **2,819** | **44,721** |
+| PR #26, the code included in v0.5.1 | 1.828 s | 2.032 s | 39,023 |
+| v0.5.0 portable release | 3.594 s | 3.922 s | 13,118 |
 
-After Windows listed COM11 again, Bridge reopened it in **3.08 s** and
-both receivers saw the first CC in **4.70 s** total. That includes the
-1.5 s startup grace. Neither Bridge nor Windows MIDI Service needed a
-restart. The [test setup and timing](docs/windows-midi-services.md#live-usb-recovery-in-v050)
-explain the retry delay and one partial frame discarded at Stop.
+Two WinMM receivers stayed connected to **OpenTheremin MIDI** during each
+run. Both matched every complete channel 2 CC7 (volume loop) and CC18
+(pitch rod) message in the Bridge log, in order, at 31,250 baud. No one had
+to reselect the input or restart Windows MIDI Service.
+
+Opening COM11 sooner accounted for the difference. From open to first CC,
+all four trials took 1.625 s, including the 1.5 s startup grace. The gaps
+differed and each build had only two trials. Recovery depends on the retry
+timing. These tests measured USB recovery on the PR build before final
+packaging. Playing latency was outside their scope.
+
+[Trial details and limits](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/docs/windows-midi-services.md#usb-recovery-comparison) · [Earlier v0.5.0 test with 44,721 messages](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/docs/windows-midi-services.md#live-usb-recovery-in-v050)
 
 **Earlier tests with v0.4.0** covered [MIDI-OX and a second receiver](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944).
 Both matched all 2,658 messages after reconnection. That run took about
