@@ -478,15 +478,24 @@ fn idle_host_loss_is_detected_during_silence_and_usb_backoff() {
 
 #[test]
 fn firmware_stream_one_byte_per_read_reaches_the_sink_without_extra_panic() {
-    let capture = include_bytes!("../../tests/fixtures/saved.uart");
-    let mut backend = FakeBackend::new(capture.chunks(1).map(Bytes).chain([Stop]));
-    let stats = backend.run(&config()).unwrap();
-    let output = backend.script.output.borrow();
-    assert_eq!(output[0].concat(), capture);
-    assert_eq!(output[0].len(), 64);
-    assert_eq!(stats.forwarded_messages, 64);
-    assert_eq!(stats.forwarded_midi_bytes, 185);
-    assert_eq!(stats.output_errors, 0);
+    let streams: [(&[u8], usize, u64); 2] = [
+        (include_bytes!("../../tests/fixtures/saved.uart"), 64, 185),
+        (
+            include_bytes!("../../tests/fixtures/v2.3.1/saved.uart"),
+            62,
+            180,
+        ),
+    ];
+    for (capture, messages, bytes) in streams {
+        let mut backend = FakeBackend::new(capture.chunks(1).map(Bytes).chain([Stop]));
+        let stats = backend.run(&config()).unwrap();
+        let output = backend.script.output.borrow();
+        assert_eq!(output[0].concat(), capture);
+        assert_eq!(output[0].len(), messages);
+        assert_eq!(stats.forwarded_messages, messages as u64);
+        assert_eq!(stats.forwarded_midi_bytes, bytes);
+        assert_eq!(stats.output_errors, 0);
+    }
 }
 
 #[test]

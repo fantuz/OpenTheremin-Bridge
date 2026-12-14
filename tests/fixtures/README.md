@@ -1,5 +1,12 @@
 # OpenTheremin V4 UART fixtures
 
+The files here preserve the **v2.3.0** baseline. The [v2.3.1 captures](v2.3.1/)
+have their own [checksums](v2.3.1/SHA256SUMS). CI checks both pinned releases
+on Windows, macOS and Linux. It checks firmware `main` against v2.3.1 on Linux.
+Each comparison uses the expected revision explicitly. A mismatch fails the job.
+
+## Firmware v2.3.0
+
 The original fresh and saved streams come from the [v2.2.0 firmware simulator](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/blob/1ba3094b90e393261df7b6c403d3e5634273d61b/tests/check-midi.cjs)
 at commit `1ba3094b90e393261df7b6c403d3e5634273d61b`. Each file contains raw
 UART bytes. [SHA256SUMS](SHA256SUMS) records the SHA-256 of each file.
@@ -29,21 +36,47 @@ The Bridge tests compare decoded and forwarded frames against the explicit
 status bytes in the baseline captures at every possible split point. The
 expected diagnostic counters are zero except where listed above.
 
+## Firmware v2.3.1
+
+The [volume response change](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/blob/eac880cfcc0cc537ee56ebdec1cf2a973466d9e4/docs/volume-response.md)
+changes the timing and number of updates. The default stream still uses
+channel 2, CC7 and CC18 at 31,250 baud. These captures use the same three
+build profiles, phase and scenarios as above, with the [v2.3.1 simulator](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/blob/eac880cfcc0cc537ee56ebdec1cf2a973466d9e4/tests/check-midi.cjs)
+at commit `eac880cfcc0cc537ee56ebdec1cf2a973466d9e4`.
+
+| Input | UART bytes | Expected Bridge output |
+| --- | ---: | --- |
+| `fresh.uart` | 60 | 20 messages including the three mute messages |
+| `audio.uart` | 72 | 24 messages including the three mute messages |
+| `saved.uart` | 180 | 62 variable-length messages with pressure, pitch bend and note 84 released on mute |
+| `running.uart` | 43 | Same 20 messages as fresh with 17 omitted statuses restored |
+| `startup.uart` | 62 | Same 20 messages as fresh with one stray byte and one truncated message counted |
+
+For this capture the MIDI-only and Audio + MIDI builds matched the SHA-256
+digests of the [published HEX files](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.1).
+Replaying those release images in AVR8js produced identical UART bytes to
+the local builds. The saved profile is a separate test build. These checks
+cover simulated UART output and Bridge forwarding, independent of USB hardware.
+
 ## Reproduce
 
-Use Node.js 20.19 or later, Arduino CLI, and a separate checkout of the
-firmware at the `v2.3.0` tag. Run these commands from the Bridge repository,
-substituting the firmware path if needed.
+Use Node.js 20.19.0, Arduino CLI 1.5.1 and a separate firmware checkout
+at the chosen tag. The lockfile pins AVR8js 0.21.1. From the Bridge repository,
+run the following with the firmware directory and matching baseline.
 
 ```sh
 arduino-cli core install arduino:avr@1.8.8
-npm --prefix ../OpenTheremin_V4_with_MIDI/tests ci
-node scripts/check-firmware-fixtures.cjs ../OpenTheremin_V4_with_MIDI
+npm --prefix ../OpenTheremin_V4_with_MIDI/tests ci --ignore-scripts
+node scripts/check-firmware-fixtures.cjs ../OpenTheremin_V4_with_MIDI v2.3.1
 cargo test --locked --lib uart_contract
 ```
+
+For the original captures, use a v2.3.0 checkout and pass `v2.3.0`.
+Omitting the version retains the original v2.3.0 comparison.
 
 The Node check builds all three profiles in temporary directories and compares
 each simulated byte and checksum with the committed fixtures. The Rust tests
 use only the committed files. For a deliberate contract change, run the Node
-command with `--write`, inspect the new bytes and hashes, and update the
-firmware revision, expectations and test results in the same change.
+command with an explicit version followed by `--write`. Review the new bytes
+and hashes, then update the firmware revision, expectations and test results
+in the same change.
