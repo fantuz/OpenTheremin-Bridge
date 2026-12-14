@@ -26,6 +26,7 @@ nav,header,.metrics,.split,.bar,.settings,summary{justify-content:space-between}
 nav{height:62px;border-bottom:1px solid #30312f;font-size:14px;color:#cacbc3}
 .back{font-weight:650;color:var(--ink)}
 nav .row{gap:28px}
+.source svg{width:16px;height:16px;stroke-width:1.8}
 header{padding:30px 0 24px;gap:16px}
 h1{font-size:clamp(30px,4vw,48px);font-weight:600;line-height:1.05;letter-spacing:-.056em;margin:0}
 h1 span{color:var(--orange);font-weight:400}
@@ -178,7 +179,7 @@ summary .row{gap:12px}
  .ports{grid-template-columns:1fr;gap:26px}
 }
 @media(max-width:480px){
- nav .row svg{display:none}
+ nav .row a:not(.source) svg,.source span span{display:none}
 }
 @media(max-width:365px){
  nav{font-size:12px}
@@ -200,7 +201,7 @@ summary .row{gap:12px}
 <nav aria-label="Project links">
  <a class="back" href="https://fantuz.github.io/"><svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg> Fantuz</a>
  <div class="row">
- <a class="source" href="https://github.com/fantuz/OpenTheremin-Bridge" aria-label="Source on GitHub"><svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6m-4-15-4 18"/></svg><span>GitHub</span></a>
+ <a class="source" href="https://github.com/fantuz/OpenTheremin-Bridge" aria-label="Star on GitHub" title="Open this project on GitHub to star it"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.4.9-4.6 4.5 1.1 6.4L12 17.5l-5.7 3.1 1.1-6.4-4.6-4.5 6.4-.9Z"/></svg><span>Star<span> on GitHub</span></span></a>
  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases/latest">Stable releases <svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
  <a href="https://github.com/fantuz">Follow me <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
  </div>
