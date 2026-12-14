@@ -476,7 +476,7 @@ pub(super) fn run_forwarding(serial: &str, midi: MidiTarget, monitor: MonitorMod
             BridgeEvent::Connecting => Event::Connecting,
             BridgeEvent::Connected { .. } => Event::Connected,
             BridgeEvent::Retrying { error, delay } => Event::Status(format!(
-                "{error:#}. Retrying in {:.1}s.",
+                "{error:#}. Retrying in up to {:.2}s.",
                 delay.as_secs_f64()
             )),
             BridgeEvent::Stats(stats) => stats_event(stats),

@@ -236,7 +236,16 @@ pub fn resolve_midi_output(selector: &str) -> Result<String> {
     Ok(names[index].clone())
 }
 
+// COM11 is a device address, even while only COM110 is plugged in.
+pub(crate) fn numbered_com_port(name: &str) -> bool {
+    cfg!(windows)
+        && name.get(..3).is_some_and(|s| s.eq_ignore_ascii_case("COM"))
+        && name.len() > 3
+        && name[3..].bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Selects a serial descriptor without opening the port.
+/// Numbered Windows COM addresses require an exact, case-insensitive match.
 ///
 /// # Errors
 ///
@@ -253,7 +262,12 @@ pub fn select_serial_descriptor(
         .iter()
         .map(|descriptor| descriptor.name.clone())
         .collect::<Vec<_>>();
-    let index = select_name(&names, selector, "serial port")?;
+    let index = match_name(
+        &names,
+        selector,
+        "serial port",
+        !numbered_com_port(selector),
+    )?;
     Ok(descriptors[index].clone())
 }
 
@@ -267,6 +281,15 @@ pub fn select_name(
     names: &[String],
     selector: &str,
     kind: &'static str,
+) -> std::result::Result<usize, PortSelectionError> {
+    match_name(names, selector, kind, true)
+}
+
+fn match_name(
+    names: &[String],
+    selector: &str,
+    kind: &'static str,
+    allow_partial: bool,
 ) -> std::result::Result<usize, PortSelectionError> {
     let exact = names
         .iter()
@@ -294,7 +317,7 @@ pub fn select_name(
     let partial = names
         .iter()
         .enumerate()
-        .filter(|(_, name)| name.to_lowercase().contains(&selector_lower))
+        .filter(|(_, name)| allow_partial && name.to_lowercase().contains(&selector_lower))
         .map(|(index, _)| index)
         .collect::<Vec<_>>();
 
@@ -433,6 +456,34 @@ mod tests {
             serial_number: None,
             manufacturer: None,
             product: None,
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn numbered_com_address_never_falls_back_to_a_similar_device() {
+        let mut ports = vec![serial("COM110")];
+        for name in ["COM11", "com11", "COM1"] {
+            assert!(matches!(
+                select_serial_descriptor(&ports, name),
+                Err(PortSelectionError::NotFound { .. })
+            ));
+        }
+        assert_eq!(select_serial_descriptor(&ports, "m11").unwrap(), ports[0]);
+        ports.push(serial("COM11"));
+        assert_eq!(select_serial_descriptor(&ports, "com11").unwrap(), ports[1]);
+        ports.push(serial("com11"));
+        assert!(matches!(
+            select_serial_descriptor(&ports, "COM11"),
+            Err(PortSelectionError::Ambiguous { .. })
+        ));
+        // MIDI output names with a similar prefix keep their usual matching rules.
+        assert_eq!(
+            select_name(&["COM110".into()], "COM11", "MIDI output"),
+            Ok(0)
+        );
+        for query in ["COM", "auto", "COMA", "COM11 monitor", "🪄"] {
+            assert!(!numbered_com_port(query));
         }
     }
 

@@ -21,6 +21,8 @@ impl Read for UnplugAfter {
 struct Loopback {
     sessions: VecDeque<UnplugAfter>,
     published: bool,
+    waits: Vec<Duration>,
+    now: Instant,
 }
 
 impl Backend for Loopback {
@@ -28,6 +30,16 @@ impl Backend for Loopback {
     type Midi = <NativeBackend as Backend>::Midi;
 
     fn serial_name(&self, selector: &str) -> Result<String> {
+        // Simulate two missing inventories after the first disconnect. The
+        // 500 ms probe must wake the 1 s retry and keep the same real client.
+        if cfg!(windows) && matches!(self.waits.len(), 1 | 2) {
+            return Err(PortSelectionError::NotFound {
+                kind: "serial port",
+                query: selector.into(),
+                available: vec![],
+            }
+            .into());
+        }
         Ok(selector.to_owned())
     }
 
@@ -42,10 +54,12 @@ impl Backend for Loopback {
     }
 
     fn now(&self) -> Instant {
-        Instant::now()
+        self.now
     }
 
-    fn wait(&mut self, _: Duration, stop: &AtomicBool) {
+    fn wait(&mut self, delay: Duration, stop: &AtomicBool) {
+        self.waits.push(delay);
+        self.now += delay;
         if self.sessions.is_empty() {
             stop.store(true, Ordering::Relaxed);
         }
@@ -165,7 +179,12 @@ fn check_reconnect(
     before_close: impl Fn(&mut Option<Listener>, &mpsc::Receiver<Vec<u8>>),
 ) {
     let config = BridgeConfig {
-        serial_selector: "simulated serial".into(),
+        serial_selector: if cfg!(windows) {
+            "COM11"
+        } else {
+            "simulated serial"
+        }
+        .into(),
         midi_output_selector: MidiTarget::Virtual(name.to_owned()),
         baud: 31_250,
         dtr: DtrMode::Assert,
@@ -202,6 +221,8 @@ fn check_reconnect(
         ]
         .into(),
         published: false,
+        waits: Vec::new(),
+        now: Instant::now(),
     };
     let (tx, rx) = mpsc::channel();
     let mut listener = None;
@@ -214,6 +235,9 @@ fn check_reconnect(
             }
             BridgeEvent::Retrying { error, .. } => {
                 assert!(listener.is_some(), "failed to open the source: {error:#}");
+                if missing_serial_port(error).is_some() {
+                    return;
+                }
                 // Wait before allowing the runtime to drop the output. Delivery
                 // to this independent native client may be asynchronous.
                 for &message in expected.next().expect("unexpected retry") {
@@ -230,7 +254,15 @@ fn check_reconnect(
         }
     })
     .unwrap();
-    assert_eq!(stats.sessions, 2);
+    if cfg!(windows) {
+        assert_eq!(stats.sessions, 4);
+        assert_eq!(
+            backend.waits,
+            [250, 500, 500, 250].map(Duration::from_millis)
+        );
+    } else {
+        assert_eq!(stats.sessions, 2);
+    }
     assert_eq!(stats.forwarded_messages, 23);
     assert_eq!(stats.forwarded_midi_bytes, 65);
     assert_eq!(stats.parser.running_status_messages, 2);

@@ -51,6 +51,7 @@ enum Command {
 #[derive(Debug, Args)]
 struct RunArgs {
     /// Serial port name, a unique substring, or "auto" for CH340 discovery.
+    /// A numbered Windows COM port such as COM11 must match exactly.
     #[arg(long, default_value = "auto")]
     serial: String,
 

@@ -10,7 +10,9 @@ use midir::{MidiOutput, MidiOutputConnection};
 use serialport::{DataBits, FlowControl, Parity, StopBits};
 
 use crate::parser::{MidiMessage, MidiParser, ParserStats};
-use crate::ports::{resolve_serial, select_name, serial_ports};
+use crate::ports::{
+    PortSelectionError, numbered_com_port, resolve_serial, select_name, serial_ports,
+};
 
 mod notes;
 use notes::ActiveNotes;
@@ -42,6 +44,8 @@ const MIDI_CONNECTION_NAME: &str = "OpenTheremin serial input";
 pub const DEFAULT_VIRTUAL_PORT_NAME: &str = "OpenTheremin MIDI";
 const INITIAL_RECONNECT_DELAY: Duration = Duration::from_millis(250);
 const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(5);
+const USB_PROBE_INTERVAL: Duration = Duration::from_millis(500);
+const USB_PROBE_WINDOW: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MonitorMode {
@@ -213,7 +217,7 @@ pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStat
                 }
             }
             BridgeEvent::Retrying { error, delay } => eprintln!(
-                "bridge disconnected: {error:#}; retrying in {:.2}s",
+                "bridge disconnected: {error:#}; retrying in up to {:.2}s",
                 delay.as_secs_f64()
             ),
             BridgeEvent::Stats(stats) => eprintln!("stats: {}", stats.summary()),
@@ -250,6 +254,7 @@ pub enum BridgeEvent<'a> {
         serial: &'a str,
         midi: &'a str,
     },
+    /// Scheduled delay. A previously connected Windows COM port may wake it early.
     Retrying {
         error: &'a anyhow::Error,
         delay: Duration,
@@ -328,6 +333,8 @@ impl Backend for NativeBackend {
     fn serial_name(&self, selector: &str) -> Result<String> {
         match self.0 {
             PortMatch::Selector => resolve_serial(selector),
+            // Use the same typed missing-port error for COM addresses in the GUI.
+            PortMatch::Exact if numbered_com_port(selector) => resolve_serial(selector),
             PortMatch::Exact => {
                 let names = serial_ports()?
                     .into_iter()
@@ -396,6 +403,7 @@ fn run_bridge_reporting(
 
     let mut stats = BridgeStats::default();
     let mut reconnect_delay = INITIAL_RECONNECT_DELAY;
+    let mut probe_until = None;
     let mut output = None;
 
     while !stop.load(Ordering::Relaxed) {
@@ -427,18 +435,65 @@ fn run_bridge_reporting(
         }
         if connected {
             reconnect_delay = INITIAL_RECONNECT_DELAY;
+            probe_until = (numbered_com_port(&config.serial_selector)
+                && stats.output_errors == errors_before)
+                .then(|| backend.now() + USB_PROBE_WINDOW);
         }
         stats.reconnects = stats.reconnects.saturating_add(1);
         report(BridgeEvent::Retrying {
             error: &error,
             delay: reconnect_delay,
         });
-        backend.wait(reconnect_delay, stop);
+        wait_for_retry(backend, stop, reconnect_delay, probe_until, &error);
         reconnect_delay = (reconnect_delay * 2).min(MAX_RECONNECT_DELAY);
     }
 
     finish_output(&mut output, Ok(()))?;
     Ok(stats)
+}
+
+fn missing_serial_port(error: &anyhow::Error) -> Option<&str> {
+    match error.downcast_ref::<PortSelectionError>()? {
+        PortSelectionError::NotFound {
+            kind: "serial port",
+            query,
+            ..
+        } => Some(query),
+        _ => None,
+    }
+}
+
+// Only a positive inventory result can wake an ordinary retry early. The
+// session still rechecks the address before opening or touching DTR.
+fn wait_for_retry(
+    backend: &mut impl Backend,
+    stop: &AtomicBool,
+    delay: Duration,
+    probe_until: Option<Instant>,
+    error: &anyhow::Error,
+) {
+    let (Some(until), Some(query)) = (probe_until, missing_serial_port(error)) else {
+        backend.wait(delay, stop);
+        return;
+    };
+    let now = backend.now();
+    if delay <= USB_PROBE_INTERVAL || now >= until {
+        backend.wait(delay, stop);
+        return;
+    }
+    let deadline = now + delay;
+    while backend.now() + USB_PROBE_INTERVAL < deadline.min(until) {
+        backend.wait(USB_PROBE_INTERVAL, stop);
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        match backend.serial_name(query) {
+            Ok(name) if name.eq_ignore_ascii_case(query) => return,
+            Err(e) if missing_serial_port(&e) == Some(query) => {}
+            _ => break,
+        }
+    }
+    backend.wait(deadline.saturating_duration_since(backend.now()), stop);
 }
 
 fn validate_config(config: &BridgeConfig) -> Result<()> {
