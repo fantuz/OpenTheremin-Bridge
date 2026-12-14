@@ -59,9 +59,7 @@ fn fresh_cc7_cc18_and_mute() {
     check_splits(FRESH, FRESH, 22, ParserStats::default());
 }
 
-#[test]
-fn audio_profile_forwards_both_controllers_and_mute_at_every_split() {
-    let audio = include_bytes!("audio.uart");
+fn check_audio(audio: &[u8], messages: u64) {
     let (playing, mute) = audio.split_at(audio.len() - 9);
     assert_eq!(mute, [0x91, 0, 0, 0xb1, 123, 0, 0xb1, 120, 0]);
     assert!(
@@ -76,7 +74,13 @@ fn audio_profile_forwards_both_controllers_and_mute_at_every_split() {
                 .any(|frame| frame[1] == cc && frame[2] > 0)
         );
     }
-    check_splits(audio, audio, 28, ParserStats::default());
+    check_splits(audio, audio, messages, ParserStats::default());
+}
+
+#[test]
+fn audio_profile_forwards_both_controllers_and_mute_at_every_split() {
+    check_audio(include_bytes!("audio.uart"), 28);
+    check_audio(include_bytes!("v2.3.1/audio.uart"), 24);
 }
 
 #[test]
@@ -112,4 +116,40 @@ fn corrupt_startup_fragment_is_counted_and_dropped() {
             ..ParserStats::default()
         },
     );
+}
+
+#[test]
+fn v231_fresh_running_and_startup_streams_forward_the_same_messages() {
+    let fresh = include_bytes!("v2.3.1/fresh.uart");
+    assert!(fresh.starts_with(&[0xb1, 7, 0, 0xb1, 18, 0x57]));
+    assert!(fresh.ends_with(&[0x91, 0, 0, 0xb1, 123, 0, 0xb1, 120, 0]));
+    check_splits(fresh, fresh, 20, ParserStats::default());
+    check_splits(
+        include_bytes!("v2.3.1/running.uart"),
+        fresh,
+        20,
+        ParserStats {
+            running_status_messages: 17,
+            ..ParserStats::default()
+        },
+    );
+    check_splits(
+        include_bytes!("v2.3.1/startup.uart"),
+        fresh,
+        20,
+        ParserStats {
+            invalid_bytes: 1,
+            truncated_messages: 1,
+            ..ParserStats::default()
+        },
+    );
+}
+
+#[test]
+fn v231_saved_pressure_cc_and_note_release_survive_every_split() {
+    let saved = include_bytes!("v2.3.1/saved.uart");
+    assert!(saved.windows(5).any(|w| w == [0xd2, 0x51, 0xb2, 16, 0x54]));
+    assert!(saved.windows(3).any(|w| w == [0x92, 0x54, 0x4a]));
+    assert!(saved.ends_with(&[0x92, 0x54, 0, 0xb2, 123, 0, 0xb2, 120, 0]));
+    check_splits(saved, saved, 62, ParserStats::default());
 }
