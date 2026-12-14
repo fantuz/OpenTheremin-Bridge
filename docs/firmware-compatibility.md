@@ -6,7 +6,7 @@ the ATmega328P UART. The CH340 presents the same transmit signal as a Windows
 COM port, and this bridge parses and forwards it to a selected MIDI output.
 There is no configuration handshake, shared source dependency or submodule.
 
-The current pair is the [Arduino controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0)
+The current pair is the [Arduino controller firmware v2.3.1](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.1)
 and [OpenTheremin Bridge v0.5.1](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.1).
 The [firmware project](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI)
 provides the Arduino sketch, HEX, checksum and flash instructions. The Bridge
@@ -14,7 +14,7 @@ release provides the desktop and command-line apps for Windows, macOS and Linux.
 
 ## Paired profile
 
-Both v2.3.0 HEX files work with the same Bridge settings. The default controller uses the following build options.
+Both v2.3.1 HEX files work with the same Bridge settings. The default controller uses the following build options.
 
 ```text
 firmware: OT_MIDI_BAUD=31250
@@ -29,6 +29,12 @@ The Audio + MIDI image changes `OT_MUTE_AUDIO` to `0`. Sound comes from
 the board’s Audio jack. USB serial still carries MIDI. Switching images
 preserves valid v2 settings. No change in the Bridge parser is needed.
 
+In the [released pair test](windows-midi-services.md#released-bridge-and-firmware),
+MIDI-OX received both controls through the built-in Windows port with
+v2.3.1 Audio + MIDI. They resumed 1.891 s after COM11 returned. The
+automated [firmware contract](../.github/workflows/firmware-contract.yml)
+rebuilds v2.3.0, v2.3.1 and firmware `main` separately.
+
 The [Windows USB recovery comparison](windows-midi-services.md#usb-recovery-comparison)
 tested the change included in v0.5.1 on a physical V4. Keep the same
 firmware, 31,250 baud and startup settings when updating Bridge.
@@ -38,7 +44,7 @@ two receivers each matched 44,721 channel 2 CC7 and CC18 messages from
 a physical V4 at 31,250 baud. Both controls resumed automatically after
 a USB disconnect. This test used the built-in MIDI port.
 
-In a one-minute Windows 11 test of the Audio + MIDI release image and
+In a one-minute Windows 11 test of v2.3.0 Audio + MIDI and
 Bridge v0.4.0, two WinMM receivers each matched all 7,358 complete events
 on the native virtual port (6,733 CC7 and 625 CC18, channel 2).
 A separate speaker test confirmed sound. The test did not measure analog
