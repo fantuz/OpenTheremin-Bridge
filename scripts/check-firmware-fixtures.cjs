@@ -8,14 +8,19 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const args = process.argv.slice(2);
-const write = args[1] === '--write';
-if (!args[0] || args.length !== (write ? 2 : 1)) {
-  throw new Error('Usage: node scripts/check-firmware-fixtures.cjs <firmware checkout> [--write]');
+const [checkout, ...options] = process.argv.slice(2);
+const write = options.at(-1) === '--write';
+if (write) options.pop();
+// The original one-argument check still selects v2.3.0. Writes must name a baseline.
+const [baseline = 'v2.3.0'] = options;
+if (!checkout || options.length > 1 || (write && !options.length)
+    || !['v2.3.0', 'v2.3.1'].includes(baseline)) {
+  throw new Error('Usage: node scripts/check-firmware-fixtures.cjs <firmware checkout> [v2.3.0|v2.3.1] [--write]');
 }
 
-const firmware = path.resolve(args[0]);
-const fixtures = path.resolve(__dirname, '../tests/fixtures');
+const firmware = path.resolve(checkout);
+const root = path.resolve(__dirname, '../tests/fixtures');
+const fixtures = baseline === 'v2.3.0' ? root : path.join(root, baseline);
 const harness = path.join(firmware, 'tests/check-midi.cjs');
 const sketch = path.join(firmware, 'Software/Open_Theremin_V4');
 const build = fs.mkdtempSync(path.join(os.tmpdir(), 'opentheremin-uart-'));
@@ -29,7 +34,7 @@ function capture(profile, flags, options) {
 
   const uart = path.join(out, 'capture.uart');
   execFileSync(process.execPath, [
-    '--require', path.join(fixtures, 'capture-uart.cjs'),
+    '--require', path.join(root, 'capture-uart.cjs'),
     harness, path.join(out, 'Open_Theremin_V4.ino.hex'), '31250', ...options,
   ], { stdio: 'inherit', env: { ...process.env, BRIDGE_UART_CAPTURE: uart } });
   const bytes = fs.readFileSync(uart);
@@ -38,13 +43,14 @@ function capture(profile, flags, options) {
 }
 
 function checkFixtures(streams) {
+  if (write) fs.mkdirSync(fixtures, { recursive: true });
   const sums = [];
   for (const [name, bytes] of streams) {
     const file = path.join(fixtures, name);
     if (write) {
       fs.writeFileSync(file, bytes);
     } else {
-      assert.deepEqual(fs.readFileSync(file), bytes, `UART contract drift in ${name}`);
+      assert.deepEqual(bytes, fs.readFileSync(file), `UART contract drift in ${baseline}/${name}`);
     }
     const digest = createHash('sha256').update(bytes).digest('hex');
     sums.push(`${digest}  ${name}\n`);

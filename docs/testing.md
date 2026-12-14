@@ -121,10 +121,11 @@ compiled on every platform even though CI artifacts are not yet presented as
 signed releases.
 
 The [firmware contract workflow](../.github/workflows/firmware-contract.yml)
-rebuilds v2.3.0 for MIDI only, Audio + MIDI and variable-length messages.
-It compares simulated UART bytes and SHA-256 hashes on Windows, macOS and Linux.
-Rust tests replay the captured streams across every possible two-chunk split. An additional Ubuntu job runs
-the same comparison against the firmware's current `main`. The workflow
+rebuilds v2.3.0 and v2.3.1 for MIDI only, Audio + MIDI and variable-length
+messages. It compares the simulated UART bytes and SHA-256 hashes against
+each release's fixtures on Windows, macOS and Linux. Rust tests replay the
+captured streams across every possible two-chunk split. An additional Ubuntu
+job checks the firmware's current `main` against the v2.3.1 fixtures. The workflow
 runs on pull requests, pushes to `main`, manual dispatch, and weekly to
 detect changes made only in the firmware repository.
 
