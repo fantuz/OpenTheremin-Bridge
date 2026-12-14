@@ -17,7 +17,7 @@ for terminal use and troubleshooting.
 
 [Play the phone theremin](https://fantuz.github.io/OpenTheremin-Bridge/) · [Phone and desktop pairing](#phone-theremin)
 
-[V4 web controller and USB monitor](https://fantuznet.github.io/OpenTheremin_V4_with_MIDI/) · [Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.3.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0)
+[V4 web controller and USB monitor](https://fantuznet.github.io/OpenTheremin_V4_with_MIDI/) · [Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.3.1 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.1)
 
 ## Downloads
 
@@ -210,10 +210,10 @@ tracks independent routes and reconnection within one process.
 
 ## Firmware compatibility
 
-Use the [OpenTheremin V4 controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0).
+Use the [OpenTheremin V4 controller firmware v2.3.1](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.1).
 The desktop app expects **31,250 baud, 8 data bits, no parity, and 1 stop bit**.
 Choose **MIDI only** for a silent controller or **Audio + MIDI** for the V4’s onboard synthesizer.
-Both v2.3.0 downloads use the same three-byte MIDI profile. Bridge v0.5.1 works
+Both v2.3.1 downloads use the same three-byte MIDI profile. Bridge v0.5.1 works
 with either image at 31,250 baud. Audio stays on the V4’s jack.
 [Audio setup and verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/14)
 The firmware and Bridge must use the same baud rate. [Controller firmware verification](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/pull/11) · [Firmware and Bridge compatibility](docs/firmware-compatibility.md)
@@ -235,7 +235,8 @@ B1 78 00    All Sound Off
   export. The release workflow verifies uploaded packages against the build
   checksums. [v0.5.1 release](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.1)
 - The [firmware comparison](.github/workflows/firmware-contract.yml) tests
-  v2.3.0 MIDI-only and Audio + MIDI captures on Windows, macOS and Linux.
+  v2.3.0 and v2.3.1 MIDI-only and Audio + MIDI captures on Windows, macOS
+  and Linux. It also checks firmware `main` against the v2.3.1 baseline.
   The hardware results below identify the versions actually tested.
 - The [v0.4.0 Windows MIDI host](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7678999151)
   passed 30 cycles of port creation, simulated serial reconnection and
@@ -249,7 +250,18 @@ B1 78 00    All Sound Off
 
 ### Live Theremin on Windows
 
-**Both controls returned automatically after all four USB interruptions.**
+**Released v0.5.1 with [V4 v2.3.1 Audio + MIDI](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.1).**
+On Windows 11 at 31,250 baud, MIDI-OX received channel 2 CC7 and CC18
+through **OpenTheremin MIDI** before and after a USB disconnect. Bridge
+reopened COM11 in **0.266 s** and both controls arrived **1.891 s** after
+Windows listed the port again. The input stayed selected.
+
+MIDI-OX matched all 8,711 messages during its listening window. Two other
+Windows MIDI listeners each matched all 9,497 complete messages in order.
+One incomplete message was counted only at shutdown. No partial data
+reached the receivers. [Capture, timing and parser replay](docs/windows-midi-services.md#released-bridge-and-firmware)
+
+**Earlier comparison with v0.5.0.** Both controls returned automatically after all four USB interruptions.
 On one Windows 11 PC, the [PR #26 build](https://github.com/fantuz/OpenTheremin-Bridge/pull/26)
 averaged **1.93 s** from COM11's stable return to the first MIDI message.
 The published v0.5.0 build averaged **3.76 s**.

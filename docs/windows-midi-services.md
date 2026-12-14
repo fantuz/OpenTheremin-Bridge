@@ -290,8 +290,74 @@ check the baud rate and the raw serial stream.
 | Route | Evidence | Checks for your setup |
 | --- | --- | --- |
 | loopMIDI | An [earlier Windows hardware test](https://github.com/fantuz/OpenTheremin-Bridge/pull/16#issuecomment-7656151258) used a physical Theremin and MIDI-OX with monitoring Off, Hex and Decoded. | Repeat on the exact v0.5.1 build with your receiving app. |
-| Built-in Windows MIDI | [PR #26 and v0.5.0](#usb-recovery-comparison) delivered both controls to two WinMM receivers through four physical USB interruptions. | Leave your input selected and check both controls again after USB returns. |
+| Built-in Windows MIDI | [Bridge v0.5.1 and V4 v2.3.1](#released-bridge-and-firmware) delivered both controls to MIDI-OX and two WinMM listeners across a USB reconnect. See also the [earlier four trials](#usb-recovery-comparison). | Leave your input selected and check both controls again after USB returns. |
 | Earlier MIDI-OX test | A [physical V4 on Windows 11](https://github.com/fantuz/OpenTheremin-Bridge/issues/4#issuecomment-7679943944) sent channel 2 CC7 and CC18 through Bridge v0.4.0. MIDI-OX and a second WinMM receiver both matched all 2,658 messages after USB reconnection without reselecting the input. | Check that both controls resume after reconnecting USB during playback. |
+
+### Released Bridge and firmware
+
+On 14 December 2026 we tested the checksum-verified [v0.5.1 Windows x64 ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/tag/v0.5.1)
+and the installed [v2.3.1 Audio + MIDI HEX](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.1)
+on one physical V4. This was a separate trial from the PR comparison below.
+We used the bundled CLI and MIDI host with the optional Microsoft API files,
+DTR asserted and the default 1.5 s startup grace.
+
+```powershell
+.\opentheremin-bridge.exe run --serial COM11 --baud 31250 --virtual-midi --monitor decoded --stats-interval-s 3
+```
+
+MIDI-OX 7.0.2.372 opened only **OpenTheremin MIDI** for input and no outputs.
+The operator swept each antenna, unplugged USB, reconnected the same socket and
+repeated both sweeps. The native port stayed open without a service restart
+or input reselection. The test did not route through loopMIDI.
+
+| MIDI-OX on channel 2 | Before unplug | After USB returned |
+| --- | ---: | ---: |
+| Volume loop, CC7 | 4,242 | 2,005 |
+| Pitch rod, CC18 | 1,677 | 787 |
+| Total | 5,919 | 2,792 |
+
+Excluding the first five seconds after reopening, CC7 still ranged from
+0 to 98 and CC18 from 62 to 90. Two WinMM input handles in one test process
+each received all **9,497** complete messages in order. MIDI-OX started
+632 messages later and stopped 154 earlier. Its **8,711** events matched
+that entire section of the decoded log byte for byte across the disconnect.
+
+We timed COM11 availability, Bridge logs and the WinMM callbacks on one
+host clock, polling ports about every 20 ms. COM11 was absent for **9.047 s**.
+From its return, Bridge reopened it in **0.266 s** and the first CC7 and CC18
+arrived in **1.891 s**. The 1.625 s after open includes startup grace. This
+single recovery does not measure playing latency, analog audio, DIN delivery
+or data generated while USB was absent. Normal shutdown removed the port.
+
+#### Why the final count showed one incomplete message
+
+All 62 periodic reports showed `truncated=0`, including after reconnection.
+The shutdown summary reported `truncated=1`, zero invalid bytes and zero
+output errors. All forwarded events in this test were three-byte CCs.
+Of 28,495 serial bytes, three were discarded during startup and 28,491
+formed complete events. That leaves **one byte**. The last live report
+already had a one-byte difference. The remaining 609 ms added 36 bytes
+and 12 complete CCs.
+
+At a [session boundary](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/src/runtime.rs#L640-L642),
+the [parser](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/src/parser.rs#L135-L146)
+counts and clears pending data. We replayed the 9,497 decoded messages
+through the released parser, resetting at the recorded disconnect after
+message 6,551. We varied only the simulated bytes at the very end.
+
+| Simulated ending | Complete messages | Truncated after reset |
+| --- | ---: | ---: |
+| No extra bytes | 9,497 | 0 |
+| `B1` | 9,497 | 1 |
+| `B1 07` | 9,497 | 1 |
+| `B1 07 40` | 9,498 | 0 |
+
+Stopping between bytes is the most likely explanation. Decoded monitoring
+does not retain the actual trailing byte. There is no evidence of a missing
+complete event between the parser and the listeners. If the counter rises
+during uninterrupted playing, check the baud rate and capture raw serial
+bytes before diagnosing the cause. The [stop test](https://github.com/fantuz/OpenTheremin-Bridge/blob/v0.5.1/src/runtime/session_tests.rs#L229-L245)
+checks that a partial CC never reaches the MIDI output.
 
 ### USB recovery comparison
 
@@ -415,7 +481,7 @@ Live Windows MIDI tests require a supported Windows 11 client.
 
 ## Physical controller checks
 
-Connect a Theremin running [controller firmware v2.3.0](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0)
+Connect a Theremin running [controller firmware v2.3.1](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.1)
 at 31,250 baud. Confirm CC7 and CC18 in MIDI-OX with the default channel 2
 settings, then verify rekordbox MIDI Learn. Disconnect and reconnect USB
 while Bridge runs, and check that events resume on the same port. Stop
