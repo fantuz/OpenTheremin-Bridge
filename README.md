@@ -1,21 +1,29 @@
 # OpenTheremin Bridge
 
+<!-- project-badges:start -->
 <p align="center">
-  <a href="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/ci.yml"><img src="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
-  <a href="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml"><img src="https://img.shields.io/badge/release%20builds-view%20runs-507269" alt="Release build runs"></a>
-  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases/latest"><img src="https://img.shields.io/github/v/release/fantuz/OpenTheremin-Bridge?label=release" alt="Latest stable release"></a>
-  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases"><img src="https://img.shields.io/github/downloads/fantuz/OpenTheremin-Bridge/total?label=downloads" alt="Release downloads"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/fantuz/OpenTheremin-Bridge" alt="MIT licence"></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.85%2B-964b00?logo=rust" alt="Rust 1.85 or newer"></a>
-  <a href="https://github.com/fantuz/OpenTheremin-Bridge/issues"><img src="https://img.shields.io/github/issues/fantuz/OpenTheremin-Bridge" alt="Open issues"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/firmware-contract.yml"><img src="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/firmware-contract.yml/badge.svg?branch=main" alt="Firmware UART contract on main" height="20"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/ci.yml"><img src="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main" height="20"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/actions/workflows/release.yml"><img src="https://img.shields.io/badge/release%20builds-view%20runs-507269" alt="Release build runs" height="20"></a>
+  <br>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases/latest"><img src="https://img.shields.io/github/v/release/fantuz/OpenTheremin-Bridge?label=release" alt="Latest stable release" height="20"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/releases"><img src="https://img.shields.io/github/downloads/fantuz/OpenTheremin-Bridge/total?label=downloads" alt="Release downloads" height="20"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.85%2B-964b00?logo=rust" alt="Rust 1.85 or newer" height="20"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/fantuz/OpenTheremin-Bridge" alt="MIT licence" height="20"></a>
+  <a href="https://github.com/fantuz/OpenTheremin-Bridge/issues"><img src="https://img.shields.io/github/issues/fantuz/OpenTheremin-Bridge" alt="Open issues" height="20"></a>
 </p>
+<!-- project-badges:end -->
 
 OpenTheremin Bridge forwards MIDI from an OpenTheremin V4 over USB serial to a
 native MIDI output. The desktop app lets you select ports, start and stop
 forwarding, and watch message counts. The CLI offers the same forwarding engine
 for terminal use and troubleshooting.
 
-[Play the phone theremin](https://fantuz.github.io/OpenTheremin-Bridge/) · [Phone and desktop pairing](#phone-theremin)
+<p align="center">
+  <a href="https://fantuz.github.io/OpenTheremin-Bridge/"><img src="docs/images/companion.png" alt="OpenTheremin Bridge browser companion playing G4 at 392 Hz, with a pitch pad, waveform and piano keys" width="900"></a>
+  <br>
+  <sub><a href="https://fantuz.github.io/OpenTheremin-Bridge/">Play the phone theremin</a> · G4 on the browser pad at 392 Hz · <a href="#phone-theremin">Pair a phone and desktop</a></sub>
+</p>
 
 [V4 web controller and USB monitor](https://fantuznet.github.io/OpenTheremin_V4_with_MIDI/) · [Arduino controller firmware](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI) · [Firmware v2.3.0 and flash instructions](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/tag/v2.3.0)
 
