@@ -194,6 +194,21 @@ summary .row{gap:12px}
  .settings{column-gap:11px}
  h1{font-size:27px}
 }
+.project-highlights{container-type:inline-size;display:block;margin:26px 0 0;padding:26px 4px 12px;border-top:1px solid var(--line);color:inherit}
+.project-highlights h2{display:flex;align-items:center;gap:11px;margin:0 0 21px;font-size:clamp(23px,2.4vw,32px);font-weight:650;line-height:1.12;letter-spacing:-.045em}
+.project-highlights h2::before{content:"";width:23px;height:6px;background:var(--orange);flex:none}
+.project-highlights ul{list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:22px;margin:0;padding:0}
+.project-highlights li{display:block;margin:0;padding:0;min-width:0}
+.project-highlights h3{margin:0 0 6px;font-size:17px;font-weight:650;line-height:1.2;letter-spacing:-.025em;text-wrap:balance}
+.project-highlights p{margin:0;max-width:65ch;font-size:15px;line-height:1.45;letter-spacing:-.01em;color:#c1c2bb;text-wrap:pretty}
+@container (max-width:1050px){
+  .project-highlights ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .project-highlights li:first-child{grid-column:1/-1}
+}
+@container (max-width:600px){
+  .project-highlights ul{grid-template-columns:1fr;gap:17px}
+  .project-highlights h3{margin-bottom:3px}
+}
 </style>
 </head>
 <body>
@@ -269,6 +284,16 @@ summary .row{gap:12px}
  </div>
 </section>
 <p id="alert" role="alert"></p>
+<section class="project-highlights" aria-labelledby="highlights-title">
+  <h2 id="highlights-title">Phone and desktop features</h2>
+  <ul>
+    <li><h3>Play by tilt</h3><p>Tilt your phone to control pitch and volume on a computer over the same Wi-Fi. Each WebRTC update carries just three bytes of control data.</p></li>
+    <li><h3>Glide or snap to notes</h3><p>Slide freely across the browser pad or snap to the nearest semitone. Choose one of four waveforms and set glide from 0 to 250 ms.</p></li>
+    <li><h3>Connect a V4 to music software</h3><p>The desktop app turns the V4’s USB serial output into MIDI for applications on Windows, macOS and Linux.</p></li>
+    <li><h3>See what the antennas send</h3><p>Choose named MIDI messages or raw hexadecimal bytes in the desktop monitor. Review the latest 120 lines while testing each hand.</p></li>
+    <li><h3>Recover after a USB disconnect</h3><p>In a Windows 11 test on a physical V4, Bridge kept the selected input and both controls resumed 1.89 seconds after the port reappeared.</p></li>
+  </ul>
+</section>
 <details id="wireless">
  <summary><span class="row"><svg viewBox="0 0 24 24"><path d="M3 7q9-8 18 0M6 11q6-6 12 0M9 15q3-3 6 0M12 19v1"/></svg> Wireless phone <span class="cap" id="peerBadge"></span></span><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></summary>
  <div class="linkPanel">
