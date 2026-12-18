@@ -1,5 +1,9 @@
 # Contributing
 
+Start with the [engineering agreement](docs/development-practices.md) for serial
+framing, MIDI delivery and disconnect recovery. Coding agents also read
+[AGENTS.md](AGENTS.md).
+
 OpenTheremin Bridge is intentionally conservative at the serial/MIDI boundary.
 Changes should be small, testable and explicit about which platform/backend
 they affect.
