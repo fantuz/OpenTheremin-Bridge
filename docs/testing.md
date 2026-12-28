@@ -125,7 +125,10 @@ rebuilds v2.3.0 and v2.3.1 for MIDI only, Audio + MIDI and variable-length
 messages. It compares the simulated UART bytes and SHA-256 hashes against
 each release's fixtures on Windows, macOS and Linux. Rust tests replay the
 captured streams across every possible two-chunk split. An additional Ubuntu
-job checks the firmware's current `main` against the v2.3.1 fixtures. The workflow
+job checks the firmware's current `main` against the v2.3.1 fixtures. A separate
+Ubuntu job verifies both v2.4.0-rc.3 HEX digests and four UART streams.
+The Rust session test drains synthetic startup bytes on each connection and
+checks that a partial frame cannot cross a reconnect. The workflow
 runs on pull requests, pushes to `main`, manual dispatch, and weekly to
 detect changes made only in the firmware repository.
 

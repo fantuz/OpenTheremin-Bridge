@@ -33,7 +33,8 @@ In the [released pair test](windows-midi-services.md#released-bridge-and-firmwar
 MIDI-OX received both controls through the built-in Windows port with
 v2.3.1 Audio + MIDI. They resumed 1.891 s after COM11 returned. The
 automated [firmware contract](../.github/workflows/firmware-contract.yml)
-rebuilds v2.3.0, v2.3.1 and firmware `main` separately.
+rebuilds v2.3.0, v2.3.1 and firmware `main` separately. A separate Ubuntu
+check covers both v2.4.0-rc.3 images for testing only.
 
 The [Windows USB recovery comparison](windows-midi-services.md#usb-recovery-comparison)
 tested the change included in v0.5.1 on a physical V4. Keep the same
@@ -103,7 +104,8 @@ The [versioned UART fixtures](../tests/fixtures/README.md) record the producer
 commit, flags, simulator procedure, expected messages and SHA-256 checksums.
 Cargo uses these local bytes directly. The separate CI comparison rebuilds
 both v2.3.0 and v2.3.1 and checks the firmware's current `main` for drift
-against v2.3.1.
+against v2.3.1. The pinned [RC3 comparison](../tests/fixtures/README.md#firmware-v240-rc3)
+keeps its own release HEX hashes and UART fixtures.
 
 For an intentional change, review both wire formats and update the fixture
 provenance, expected messages and pinned CI revision together. An unplanned
