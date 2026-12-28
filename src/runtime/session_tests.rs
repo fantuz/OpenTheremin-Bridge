@@ -819,3 +819,60 @@ mod usb_recovery {
         assert_eq!(b.script.output.borrow().len(), 1);
     }
 }
+
+#[test]
+fn cli_keeps_the_first_opened_midi_name_until_the_run_ends() {
+    let mut backend = NativeBackend::new(PortMatch::Selector);
+    let request = MidiTarget::Existing("loopMIDI Port".into());
+    let mut connect = |ports: &[&str]| {
+        let names: Vec<String> = ports.iter().map(ToString::to_string).collect();
+        backend.connect_target(&request, |target, mode| {
+            let MidiTarget::Existing(name) = target else {
+                panic!()
+            };
+            let i = select_output(&names, name, mode)?;
+            Ok((i, names[i].clone()))
+        })
+    };
+    assert!(connect(&[]).is_err());
+    assert_eq!(connect(&["loopMIDI Port", "loopMIDI Port 1"]).unwrap().0, 0);
+    assert!(connect(&["loopMIDI Port 1"]).is_err());
+    assert!(connect(&["loopMIDI Port", "loopMIDI Port"]).is_err());
+    assert_eq!(connect(&["loopMIDI Port 1", "loopMIDI Port"]).unwrap().0, 1);
+}
+
+#[test]
+fn cli_shorthand_pins_the_resolved_name_only_after_success() {
+    let mut backend = NativeBackend::new(PortMatch::Selector);
+    let request = MidiTarget::Existing("left".into());
+    assert!(
+        backend
+            .connect_target::<()>(&request, |_, _| bail!("busy"))
+            .is_err()
+    );
+    backend
+        .connect_target(&request, |_, mode| {
+            assert!(matches!(mode, PortMatch::Selector));
+            Ok(((), "Left controller".to_owned()))
+        })
+        .unwrap();
+    backend
+        .connect_target(&request, |target, mode| {
+            assert!(matches!(mode, PortMatch::Exact));
+            assert!(matches!(target, MidiTarget::Existing(name) if name == "Left controller"));
+            Ok(((), "Left controller".to_owned()))
+        })
+        .unwrap();
+}
+
+#[test]
+fn blank_selectors_cannot_bind_the_only_available_port() {
+    for blank in ["", "  "] {
+        let mut serial = config();
+        serial.serial_selector = blank.to_owned();
+        assert!(validate_config(&serial).is_err());
+        let mut midi = config();
+        midi.midi_output_selector = MidiTarget::Existing(blank.to_owned());
+        assert!(validate_config(&midi).is_err());
+    }
+}
