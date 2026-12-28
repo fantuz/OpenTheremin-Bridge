@@ -228,7 +228,7 @@ fn run_command(args: RunArgs) -> Result<()> {
         serial_selector: args.serial,
         midi_output_selector: args
             .virtual_midi
-            .map_or_else(|| MidiTarget::Existing(args.midi_out), MidiTarget::Virtual),
+            .map_or(MidiTarget::Existing(args.midi_out), MidiTarget::Virtual),
         baud: args.baud,
         dtr: match args.dtr {
             DtrArg::Preserve => DtrMode::Preserve,
