@@ -153,3 +153,28 @@ fn v231_saved_pressure_cc_and_note_release_survive_every_split() {
     assert!(saved.ends_with(&[0x92, 0x54, 0, 0xb2, 123, 0, 0xb2, 120, 0]));
     check_splits(saved, saved, 62, ParserStats::default());
 }
+
+#[test]
+fn rc3_fresh_and_saved_channels_survive_every_split() {
+    check_audio(include_bytes!("v2.4.0-rc.3/fresh.uart"), 20);
+    check_audio(include_bytes!("v2.4.0-rc.3/audio.uart"), 25);
+    let saved: [(&[u8], u64, u8); 2] = [
+        (include_bytes!("v2.4.0-rc.3/saved.uart"), 61, 83),
+        (include_bytes!("v2.4.0-rc.3/audio-saved.uart"), 65, 84),
+    ];
+    for (bytes, messages, last_key) in saved {
+        assert!(bytes.starts_with(&[0xb2, 11, 0, 0xb2, 16, 0x57, 0xb2, 48]));
+        assert!(bytes.ends_with(&[0x92, last_key, 0, 0xb2, 123, 0, 0xb2, 120, 0]));
+        assert!(bytes.chunks(3).all(|frame| matches!(
+            frame,
+            [0x92 | 0xe2, 0..=127, 0..=127] | [0xb2, 11 | 16 | 48 | 120 | 123, 0..=127]
+        )));
+        assert!(bytes.chunks_exact(3).any(|f| f[0] == 0xe2));
+        assert!(
+            bytes
+                .chunks_exact(3)
+                .any(|f| f[0] == 0x92 && f[1] == last_key && f[2] > 0)
+        );
+        check_splits(bytes, bytes, messages, ParserStats::default());
+    }
+}

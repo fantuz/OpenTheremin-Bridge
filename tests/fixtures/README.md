@@ -58,6 +58,31 @@ Replaying those release images in AVR8js produced identical UART bytes to
 the local builds. The saved profile is a separate test build. These checks
 cover simulated UART output and Bridge forwarding, independent of USB hardware.
 
+## Firmware v2.4.0-rc.3
+
+One additional Ubuntu job builds the [RC3 sketch](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/tree/789f5cc201ed38de8b4745b7ac140d887f15e490)
+at `789f5cc201ed38de8b4745b7ac140d887f15e490`. The script checks both HEX
+files against the pinned [release digests](https://github.com/fantuznet/OpenTheremin_V4_with_MIDI/releases/download/v2.4.0-rc.3/SHA256SUMS)
+before simulating at 31,250 baud. MIDI only uses `OT_ADAPTIVE_CC7=1`.
+Audio + MIDI uses `OT_MUTE_AUDIO=0` and `OT_EARLY_VOLUME_STAMP=1`.
+The [four UART captures](v2.4.0-rc.3/SHA256SUMS) use phase 0 and synthetic settings.
+
+| Input | Simulator options | Messages | Bytes |
+| --- | --- | ---: | ---: |
+| `fresh.uart` | MIDI only, defaults | 20 | 60 |
+| `audio.uart` | Audio + MIDI, `--audio-enabled --audio-play` | 25 | 75 |
+| `saved.uart` | MIDI only, `--saved` | 61 | 183 |
+| `audio-saved.uart` | Audio + MIDI, `--audio-enabled --saved` | 65 | 195 |
+
+Fresh settings send channel 2 CC7 and CC18. Saved settings send channel 3
+CC11, CC16/48, pitch bend and notes. Both builds use three-byte messages.
+The stable fixtures retain separate two-byte Channel Pressure coverage.
+Rust checks all 517 split points and the final mute sequence. The session
+test reads one byte at a time, unplugs during a partial CC and restarts with
+the saved mapping. A simulated 10 ms startup drain discards `2A F1` on
+first open and `55 F6` on reconnect. These prefixes are synthetic.
+No board or USB driver is involved.
+
 ## Reproduce
 
 Use Node.js 20.19.0, Arduino CLI 1.5.1 and a separate firmware checkout
@@ -74,7 +99,10 @@ cargo test --locked --lib uart_contract
 For the original captures, use a v2.3.0 checkout and pass `v2.3.0`.
 Omitting the version retains the original v2.3.0 comparison.
 
-The Node check builds all three profiles in temporary directories and compares
+For RC3 use the pinned checkout above, install the same test dependencies
+and pass `v2.4.0-rc.3`. Run `cargo test --locked --lib rc3_` for both Rust tests.
+
+The Node check builds the selected profiles in temporary directories and compares
 each simulated byte and checksum with the committed fixtures. The Rust tests
 use only the committed files. For a deliberate contract change, run the Node
 command with an explicit version followed by `--write`. Review the new bytes

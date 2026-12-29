@@ -30,6 +30,10 @@ jobs:
             ref: eac880cfcc0cc537ee56ebdec1cf2a973466d9e4
             baseline: v2.3.1
           - os: ubuntu-24.04
+            firmware: v2.4.0-rc.3
+            ref: 789f5cc201ed38de8b4745b7ac140d887f15e490
+            baseline: v2.4.0-rc.3
+          - os: ubuntu-24.04
             firmware: main
             ref: main
             baseline: v2.3.1

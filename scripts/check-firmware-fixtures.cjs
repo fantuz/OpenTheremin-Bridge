@@ -13,9 +13,10 @@ const write = options.at(-1) === '--write';
 if (write) options.pop();
 // The original one-argument check still selects v2.3.0. Writes must name a baseline.
 const [baseline = 'v2.3.0'] = options;
+const rc3 = 'v2.4.0-rc.3';
 if (!checkout || options.length > 1 || (write && !options.length)
-    || !['v2.3.0', 'v2.3.1'].includes(baseline)) {
-  throw new Error('Usage: node scripts/check-firmware-fixtures.cjs <firmware checkout> [v2.3.0|v2.3.1] [--write]');
+    || !['v2.3.0', 'v2.3.1', rc3].includes(baseline)) {
+  throw new Error('Usage: node scripts/check-firmware-fixtures.cjs <firmware checkout> [v2.3.0|v2.3.1|v2.4.0-rc.3] [--write]');
 }
 
 const firmware = path.resolve(checkout);
@@ -25,20 +26,30 @@ const harness = path.join(firmware, 'tests/check-midi.cjs');
 const sketch = path.join(firmware, 'Software/Open_Theremin_V4');
 const build = fs.mkdtempSync(path.join(os.tmpdir(), 'opentheremin-uart-'));
 
-function capture(profile, flags, options) {
+function compile(profile, flags, expectedHash) {
   const out = path.join(build, profile);
   execFileSync(process.env.ARDUINO_CLI || 'arduino-cli', [
     'compile', '--fqbn', 'arduino:avr:uno', '--clean', '--build-path', out,
     ...flags, sketch,
   ], { stdio: 'inherit' });
 
-  const uart = path.join(out, 'capture.uart');
+  const hex = path.join(out, 'Open_Theremin_V4.ino.hex');
+  if (expectedHash) {
+    const hash = createHash('sha256').update(fs.readFileSync(hex)).digest('hex');
+    assert.equal(hash, expectedHash, 'Unexpected release HEX for ' + profile);
+  }
+  return hex;
+}
+
+function capture(hex, options) {
+  const uart = path.join(build, 'capture.uart');
   execFileSync(process.execPath, [
     '--require', path.join(root, 'capture-uart.cjs'),
-    harness, path.join(out, 'Open_Theremin_V4.ino.hex'), '31250', ...options,
+    harness, hex, '31250', ...options,
   ], { stdio: 'inherit', env: { ...process.env, BRIDGE_UART_CAPTURE: uart } });
   const bytes = fs.readFileSync(uart);
-  assert(bytes.length > 0, `Missing UART traffic for ${profile}`);
+  fs.unlinkSync(uart);
+  assert(bytes.length > 0, 'Missing UART traffic for ' + hex);
   return bytes;
 }
 
@@ -64,13 +75,29 @@ function checkFixtures(streams) {
   }
 }
 
-try {
-  const fresh = capture('fresh', [], []);
-  const audio = capture('audio',
-    ['--build-property', 'compiler.cpp.extra_flags=-DOT_MUTE_AUDIO=0'],
+function checkRc3() {
+  // Both released HEX files use three-byte MIDI, even with saved settings.
+  const muted = compile('fresh',
+    ['--build-property', 'compiler.cpp.extra_flags=-DOT_ADAPTIVE_CC7=1'],
+    'ee2a6110ce3931cb161efa24388039070d72b892d32519ee337a3076e2c47553');
+  const audio = compile('audio',
+    ['--build-property', 'compiler.cpp.extra_flags=-DOT_MUTE_AUDIO=0 -DOT_EARLY_VOLUME_STAMP=1'],
+    '860de813977924f5aec8f9fa2f3aa7a8f12cb8d914775a6e1db253a6c6acee86');
+  checkFixtures([
+    ['fresh.uart', capture(muted, [])],
+    ['audio.uart', capture(audio, ['--audio-enabled', '--audio-play'])],
+    ['saved.uart', capture(muted, ['--saved'])],
+    ['audio-saved.uart', capture(audio, ['--audio-enabled', '--saved'])],
+  ]);
+}
+
+function checkStable() {
+  const fresh = capture(compile('fresh', []), []);
+  const audio = capture(compile('audio',
+    ['--build-property', 'compiler.cpp.extra_flags=-DOT_MUTE_AUDIO=0']),
     ['--audio-enabled', '--audio-play']);
-  const saved = capture('saved',
-    ['--build-property', 'compiler.cpp.extra_flags=-DOT_MIDI_THREE_BYTE_ONLY=0'],
+  const saved = capture(compile('saved',
+    ['--build-property', 'compiler.cpp.extra_flags=-DOT_MIDI_THREE_BYTE_ONLY=0']),
     ['--saved', '--variable-length']);
 
   // The firmware emits explicit status bytes. To exercise running status,
@@ -84,6 +111,11 @@ try {
     ['running.uart', running],
     ['startup.uart', Buffer.concat([Buffer.from([0x2a, 0xf1]), fresh])],
   ]);
+}
+
+try {
+  if (baseline === rc3) checkRc3();
+  else checkStable();
 } finally {
   fs.rmSync(build, { recursive: true, force: true });
 }

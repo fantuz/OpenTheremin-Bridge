@@ -477,6 +477,46 @@ fn idle_host_loss_is_detected_during_silence_and_usb_backoff() {
 }
 
 #[test]
+fn rc3_drains_startup_on_both_connections_and_keeps_saved_channel() {
+    let profiles: [(&[u8], &[u8]); 2] = [
+        (
+            include_bytes!("../../tests/fixtures/v2.4.0-rc.3/fresh.uart"),
+            include_bytes!("../../tests/fixtures/v2.4.0-rc.3/saved.uart"),
+        ),
+        (
+            include_bytes!("../../tests/fixtures/v2.4.0-rc.3/audio.uart"),
+            include_bytes!("../../tests/fixtures/v2.4.0-rc.3/audio-saved.uart"),
+        ),
+    ];
+    for (fresh, saved) in profiles {
+        // Each simulated read advances 10 ms. The prefixes are synthetic.
+        let mut backend = FakeBackend::new(
+            [Bytes(&[0x2a, 0xf1])]
+                .into_iter()
+                .chain(fresh.chunks(1).map(Bytes))
+                .chain([Bytes(&[0xb1, 7]), Unplug, Bytes(&[0x55, 0xf6])])
+                .chain(saved.chunks(1).map(Bytes))
+                .chain([Stop]),
+        );
+        let stats = backend
+            .run(&BridgeConfig {
+                startup_grace: Duration::from_millis(10),
+                ..config()
+            })
+            .unwrap();
+        let outputs = backend.script.output.borrow();
+        assert_eq!(outputs.len(), 2);
+        assert_eq!(outputs[0].concat(), fresh);
+        assert_eq!(outputs[1].concat(), saved);
+        assert_eq!(stats.startup_discarded_bytes, 4);
+        assert_eq!(stats.parser.truncated_messages, 1);
+        assert_eq!(stats.parser.invalid_bytes, 0);
+        assert_eq!(stats.filtered_messages, 0);
+        assert_eq!(stats.output_errors, 0);
+    }
+}
+
+#[test]
 fn firmware_stream_one_byte_per_read_reaches_the_sink_without_extra_panic() {
     let streams: [(&[u8], usize, u64); 2] = [
         (include_bytes!("../../tests/fixtures/saved.uart"), 64, 185),
