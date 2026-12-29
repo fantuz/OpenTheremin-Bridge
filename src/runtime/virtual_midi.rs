@@ -46,7 +46,7 @@ impl Backend for Loopback {
     fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Self::Midi, String)> {
         assert!(!self.published, "recreated the virtual port on reconnect");
         self.published = true;
-        NativeBackend(PortMatch::Selector).connect_midi(target)
+        NativeBackend::new(PortMatch::Selector).connect_midi(target)
     }
 
     fn open_serial(&mut self, _: &BridgeConfig, _: &str) -> Result<UnplugAfter> {

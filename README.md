@@ -177,7 +177,10 @@ In PowerShell, open the Bridge folder and run `.\opentheremin-bridge.exe list`.
 Replace `COM11` with your serial port. Run **one** command at a time.
 
 **Existing loopMIDI port** — Start loopMIDI first and substitute your port's
-exact name from **MIDI outputs**.
+exact name from **MIDI outputs**. The CLI accepts a unique partial match
+on first connection. Check the displayed destination before playing. After
+the first successful open, retries require that exact output name. If you
+rename the port, restart Bridge with the new name.
 
 ```powershell
 .\opentheremin-bridge.exe run --serial COM11 --baud 31250 --midi-out "loopMIDI Port" --monitor decoded

@@ -201,7 +201,7 @@ pub fn run_bridge(config: &BridgeConfig, stop: &AtomicBool) -> Result<BridgeStat
     run_bridge_reporting(
         config,
         stop,
-        &mut NativeBackend(PortMatch::Selector),
+        &mut NativeBackend::new(PortMatch::Selector),
         |event| match event {
             BridgeEvent::Connecting => {}
             BridgeEvent::Connected { serial, midi } => {
@@ -281,7 +281,12 @@ pub fn run_bridge_with_events(
     stop: &AtomicBool,
     report: impl FnMut(BridgeEvent<'_>),
 ) -> Result<BridgeStats> {
-    run_bridge_reporting(config, stop, &mut NativeBackend(PortMatch::Exact), report)
+    run_bridge_reporting(
+        config,
+        stop,
+        &mut NativeBackend::new(PortMatch::Exact),
+        report,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -321,7 +326,36 @@ trait Backend {
     fn wait(&mut self, delay: Duration, stop: &AtomicBool);
 }
 
-struct NativeBackend(PortMatch);
+struct NativeBackend {
+    mode: PortMatch,
+    pinned_midi: Option<MidiTarget>,
+}
+
+impl NativeBackend {
+    fn new(mode: PortMatch) -> Self {
+        Self {
+            mode,
+            pinned_midi: None,
+        }
+    }
+
+    // One backend lives for one run. Resolve CLI shorthand only until the
+    // first successful open, even if serial setup subsequently fails.
+    fn connect_target<T>(
+        &mut self,
+        requested: &MidiTarget,
+        open: impl FnOnce(&MidiTarget, PortMatch) -> Result<(T, String)>,
+    ) -> Result<(T, String)> {
+        if let (MidiTarget::Existing(_), Some(pinned)) = (requested, &self.pinned_midi) {
+            return open(pinned, PortMatch::Exact);
+        }
+        let (output, name) = open(requested, self.mode)?;
+        if matches!(requested, MidiTarget::Existing(_)) {
+            self.pinned_midi = Some(MidiTarget::Existing(name.clone()));
+        }
+        Ok((output, name))
+    }
+}
 
 impl Backend for NativeBackend {
     type Serial = Box<dyn serialport::SerialPort>;
@@ -331,7 +365,7 @@ impl Backend for NativeBackend {
     type Midi = windows_midi::Output;
 
     fn serial_name(&self, selector: &str) -> Result<String> {
-        match self.0 {
+        match self.mode {
             PortMatch::Selector => resolve_serial(selector),
             // Use the same typed missing-port error for COM addresses in the GUI.
             PortMatch::Exact if numbered_com_port(selector) => resolve_serial(selector),
@@ -347,13 +381,15 @@ impl Backend for NativeBackend {
     }
 
     fn connect_midi(&mut self, target: &MidiTarget) -> Result<(Self::Midi, String)> {
-        #[cfg(all(windows, feature = "windows-midi-services"))]
-        return windows_midi::Output::connect(target, self.0);
-        #[cfg(not(all(windows, feature = "windows-midi-services")))]
-        match target {
-            MidiTarget::Existing(selector) => connect_midi_output(selector, self.0),
-            MidiTarget::Virtual(name) => Ok((create_virtual_output(name)?, name.clone())),
-        }
+        self.connect_target(target, |target, mode| {
+            #[cfg(all(windows, feature = "windows-midi-services"))]
+            return windows_midi::Output::connect(target, mode);
+            #[cfg(not(all(windows, feature = "windows-midi-services")))]
+            match target {
+                MidiTarget::Existing(selector) => connect_midi_output(selector, mode),
+                MidiTarget::Virtual(name) => Ok((create_virtual_output(name)?, name.clone())),
+            }
+        })
     }
 
     fn open_serial(&mut self, config: &BridgeConfig, name: &str) -> Result<Self::Serial> {
@@ -497,6 +533,13 @@ fn wait_for_retry(
 }
 
 fn validate_config(config: &BridgeConfig) -> Result<()> {
+    if config.serial_selector.trim().is_empty() {
+        bail!("Use a nonblank serial port selector");
+    }
+    if matches!(&config.midi_output_selector, MidiTarget::Existing(name) if name.trim().is_empty())
+    {
+        bail!("Use a nonblank MIDI output selector");
+    }
     if let MidiTarget::Virtual(name) = &config.midi_output_selector {
         if !cfg!(any(
             target_os = "macos",
@@ -722,16 +765,20 @@ fn connect_midi_output(
                 .with_context(|| format!("could not read MIDI output name at index {index}"))
         })
         .collect::<Result<Vec<_>>>()?;
-    let index = match port_match {
-        PortMatch::Selector => select_name(&names, selector, "MIDI output")?,
-        PortMatch::Exact => select_exact_port(&names, selector, "MIDI output")?,
-    };
+    let index = select_output(&names, selector, port_match)?;
     let selected_name = names[index].clone();
     let selected_port = ports[index].clone();
     let connection = output
         .connect(&selected_port, MIDI_CONNECTION_NAME)
         .map_err(|error| anyhow!("could not connect to MIDI output {selected_name:?}: {error}"))?;
     Ok((connection, selected_name))
+}
+
+fn select_output(names: &[String], selector: &str, mode: PortMatch) -> Result<usize> {
+    match mode {
+        PortMatch::Selector => Ok(select_name(names, selector, "MIDI output")?),
+        PortMatch::Exact => select_exact_port(names, selector, "MIDI output"),
+    }
 }
 
 fn select_exact_port(names: &[String], name: &str, kind: &str) -> Result<usize> {
