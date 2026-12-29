@@ -13,7 +13,19 @@ app is ad-hoc signed and is not notarized. The OS may show a prompt for a
 downloaded package.
 Use the repository's official release and check its checksum before running it.
 
-## Upgrading to v0.5.1
+## Upgrading to v0.5.2
+
+Keep your firmware, baud rate and mappings. The CLI now remembers the
+name of the first existing MIDI output it opens. If you rename that port,
+restart Bridge with the new name. A retry waits for a unique, exact match.
+On initial connection the CLI still accepts a unique partial match, so
+check the displayed destination before playing. Blank serial and MIDI
+selectors are rejected.
+
+The desktop app already selects by exact name. The built-in virtual MIDI
+source and the USB recovery timing are unchanged.
+
+### Windows USB recovery introduced in v0.5.1
 
 The Windows USB recovery change works in both the desktop app and CLI
 and adds no new runtime dependencies. Select your numbered COM port to
@@ -186,7 +198,7 @@ Wayland or X11 and OpenGL. Install the DEB using your package manager to
 resolve its system library dependencies and add the application menu entry.
 
 ```sh
-sudo apt install ./opentheremin-bridge_0.5.1_amd64.deb
+sudo apt install ./opentheremin-bridge_0.5.2_amd64.deb
 ```
 
 The system must provide ALSA Sequencer access, normally through

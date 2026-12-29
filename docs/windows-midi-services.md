@@ -1,6 +1,6 @@
 # Windows MIDI setup for OpenTheremin Bridge
 
-**If your loopMIDI setup already works, you can keep it.** Bridge v0.5.1
+**If your loopMIDI setup already works, you can keep it.** Bridge v0.5.2
 supports two ways to get the same Theremin messages into a Windows app.
 Use one route per Theremin. Both the installer and ZIP include the native
 MIDI host. Neither route needs the Java serial converter.
@@ -121,7 +121,7 @@ a virtual port.
 
 The optional Microsoft API is separate from Bridge. The base application
 and existing WinMM destinations work without this download. Use the
-[Windows ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.1/opentheremin-bridge-v0.5.1-x86_64-pc-windows-msvc.zip)
+[Windows ZIP](https://github.com/fantuz/OpenTheremin-Bridge/releases/download/v0.5.2/opentheremin-bridge-v0.5.2-x86_64-pc-windows-msvc.zip)
 in a writable folder if you need a portable copy with the setup helper.
 
 1. Close Bridge. In the same directory as the host, run
