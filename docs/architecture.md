@@ -63,12 +63,19 @@ remaps the channel, CC number or value.
 
 ## Reconnection and identity
 
-Each attempt resolves the serial input and any existing destination.
-The GUI uses exact selections. The CLI tries case-insensitive exact names
-before unique substrings. A numbered Windows COM address always requires
+Each attempt resolves the serial input. A numbered Windows COM address always requires
 an exact match, ignoring case. Selecting `COM11` can never open `COM110`.
 The `auto` selector accepts exactly one CH340-like candidate. Select the
 new address if Windows renumbers the port.
+
+The GUI uses exact selections. When opening an existing MIDI destination,
+the CLI tries a case-insensitive exact name before a unique substring.
+After the first successful MIDI open, the backend keeps the resolved name
+for this run, even if opening the serial port then fails. Every retry must
+find exactly one output with that exact name. Reordering is safe. A missing
+or duplicated name triggers another retry when reconnect is enabled.
+A single replacement with the identical name cannot be distinguished by
+name alone. Virtual sources bypass this lookup.
 
 A disconnect closes the old handle, resets partial parser state and enters
 bounded exponential backoff. After a successful open, the next disconnect
