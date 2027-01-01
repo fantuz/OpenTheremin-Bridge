@@ -163,7 +163,7 @@ jobs:
         run: ./scripts/windows-midi-preview/build.ps1 -OutputDir target/release
       - name: Upload Windows static-CRT candidate
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: opentheremin-bridge-windows-x86_64-static-crt-${{ github.sha }}
           if-no-files-found: error
